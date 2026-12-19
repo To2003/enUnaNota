@@ -1,0 +1,15 @@
+# Render Blueprint for the game server (free plan, no credit card).
+services:
+  - type: web
+    name: lasaco-server
+    runtime: node
+    plan: free
+    rootDir: .
+    buildCommand: corepack enable && pnpm install --frozen-lockfile && pnpm -F server build
+    startCommand: pnpm -F server start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: '22'
+      - key: ALLOWED_ORIGINS
+        sync: false # e.g. https://lasaco.vercel.app,http://localhost:3000
