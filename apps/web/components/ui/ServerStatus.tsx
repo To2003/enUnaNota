@@ -1,21 +1,30 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { io } from 'socket.io-client';
-import { GAME_SERVER_URL } from '@/lib/env';
+import { copy } from '@/lib/copy/es-AR';
+import { getSocket } from '@/lib/game/socket';
 
-export function ServerStatus() {
-  const [status, setStatus] = useState<'waking' | 'ok'>('waking');
+/** Render's free tier sleeps: tell people the first connection can take a while. */
+export function ServerStatus({ className = '' }: { className?: string }) {
+  const [ok, setOk] = useState(false);
   useEffect(() => {
-    const socket = io(`${GAME_SERVER_URL}/game`, { transports: ['websocket'] });
-    socket.on('connect', () => setStatus('ok'));
-    socket.on('disconnect', () => setStatus('waking'));
+    const { socket } = getSocket();
+    const on = () => setOk(true);
+    const off = () => setOk(false);
+    setOk(socket.connected);
+    socket.on('connect', on);
+    socket.on('disconnect', off);
     return () => {
-      socket.close();
+      socket.off('connect', on);
+      socket.off('disconnect', off);
     };
   }, []);
   return (
-    <p>
-      {status === 'ok' ? 'conectado al server ✅' : 'Despertando el server, bancá unos segundos…'}
+    <p className={`flex items-center gap-2 text-sm text-niebla ${className}`} aria-live="polite">
+      <span
+        className={`size-2 rounded-full ${ok ? 'bg-lima' : 'animate-pulse bg-rosa'}`}
+        aria-hidden
+      />
+      {ok ? copy.server.ok : copy.server.waking}
     </p>
   );
 }

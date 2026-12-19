@@ -1,0 +1,421 @@
+'use client';
+import Link from 'next/link';
+import { useEffect, useRef, useState } from 'react';
+import type { PublicPlayer, PublicRoomState } from '@lasaco/shared';
+import { copy } from '@/lib/copy/es-AR';
+import { me as selectMe, useGame } from '@/lib/game/store';
+import { useMomentFlash } from '@/lib/game/useMomentFlash';
+import { useServerNow } from '@/lib/game/useServerNow';
+import type { useRoom } from '@/lib/game/useRoom';
+import { Button } from '@/components/ui/Button';
+import { Avatar } from './Avatar';
+import { Buzzer, type BuzzerState } from './Buzzer';
+import { Countdown } from './Countdown';
+import { HostControls } from './HostControls';
+import { AddSongs, PlayerList, ScreenLink } from './Lobby';
+import { Podium } from './Podium';
+import { RevealCard } from './RevealCard';
+import { Standings } from './Standings';
+import { VoteBars } from './VoteBars';
+
+type Actions = ReturnType<typeof useRoom>['actions'];
+
+const lockText = {
+  wrong: copy.game.lockedWrong,
+  own: copy.game.lockedOwn,
+  spam: copy.game.lockedSpam,
+} as const;
+
+function nameOf(s: PublicRoomState, id: string | null | undefined): PublicPlayer | undefined {
+  return s.players.find((p) => p.id === id);
+}
+
+export function PlayerView({ actions }: { actions: Actions }) {
+  const s = useGame((g) => g.snapshot);
+  const isHost = useGame((g) => g.isHost);
+  const myVote = useGame((g) => g.myVote);
+  const meP = useGame(selectMe);
+  const error = useGame((g) => g.error);
+  const flash = useMomentFlash(3000);
+  if (!s || !meP) return null;
+
+  const wrongFlash =
+    flash?.type === 'answer:typed_result' && flash.payload.verdict === 'wrong'
+      ? flash.payload
+      : null;
+  const playing = s.phase !== 'LOBBY' && s.phase !== 'GAME_OVER';
+
+  return (
+    <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col px-4 pb-6 pt-3">
+      <header className="flex items-center justify-between gap-3 py-2">
+        <div className="flex min-w-0 items-center gap-2">
+          <Avatar avatar={meP.avatar} size="sm" />
+          <span className="truncate font-bold">{meP.name}</span>
+        </div>
+        <div className="flex items-center gap-3 text-niebla">
+          {playing && s.round > 0 && (
+            <span className="font-display font-bold tabular-nums">
+              {s.round}/{s.totalRounds}
+            </span>
+          )}
+          <span className="font-display text-2xl font-extrabold tabular-nums text-humo">
+            {meP.score}
+          </span>
+        </div>
+      </header>
+
+      {isHost && (
+        <HostControls phase={s.phase} host={actions.host} className="mb-2 justify-center" />
+      )}
+
+      <div className="flex flex-1 flex-col items-center justify-center gap-6 py-4">
+        <Phase s={s} meP={meP} actions={actions} isHost={isHost} myVote={myVote} />
+      </div>
+
+      <div aria-live="assertive" className="min-h-6 text-center">
+        {wrongFlash && (
+          <p className="rounded-xl bg-rojo/15 px-3 py-2 text-rojo">
+            {copy.game.wrongAnswer(nameOf(s, wrongFlash.playerId)?.name ?? '', wrongFlash.text)}
+          </p>
+        )}
+        {error && !wrongFlash && error.code !== 'UNKNOWN' && (
+          <p className="text-sm text-niebla">{error.message}</p>
+        )}
+      </div>
+    </main>
+  );
+}
+
+function Phase({
+  s,
+  meP,
+  actions,
+  isHost,
+  myVote,
+}: {
+  s: PublicRoomState;
+  meP: PublicPlayer;
+  actions: Actions;
+  isHost: boolean;
+  myVote: 'yes' | 'no' | null;
+}) {
+  switch (s.phase) {
+    case 'LOBBY':
+      return <PlayerLobby s={s} meP={meP} actions={actions} isHost={isHost} />;
+    case 'ROUND_INTRO':
+    case 'SNIPPET_PLAYING':
+    case 'BUZZ_WAIT':
+    case 'BUZZ_RESOLVING':
+      return <BuzzPhase s={s} meP={meP} onBuzz={actions.buzz} />;
+    case 'ANSWERING':
+      return s.buzzWinnerId === meP.id ? (
+        <AnswerForm s={s} actions={actions} />
+      ) : (
+        <SomeoneBuzzed s={s} />
+      );
+    case 'VOTING':
+      return <VotePhase s={s} meP={meP} myVote={myVote} onVote={actions.vote} />;
+    case 'REVEAL':
+      return s.reveal ? <RevealCard reveal={s.reveal} players={s.players} level={s.level} /> : null;
+    case 'SCOREBOARD':
+      return (
+        <div className="flex w-full flex-col gap-4">
+          <h2 className="font-display text-3xl font-extrabold">{copy.game.scoreboard}</h2>
+          <Standings players={s.players} highlightId={meP.id} />
+          <p className="text-center text-niebla">{copy.game.nextSong}</p>
+        </div>
+      );
+    case 'PAUSED':
+      return (
+        <div className="text-center">
+          <p className="font-display text-4xl font-extrabold">{copy.game.paused}</p>
+          {!isHost && <p className="mt-2 text-niebla">{copy.game.pausedHint}</p>}
+        </div>
+      );
+    case 'GAME_OVER':
+      return (
+        <div className="flex w-full flex-col gap-8">
+          {s.standings && <Podium standings={s.standings} />}
+          <Standings
+            players={s.players}
+            highlightId={meP.id}
+            order={s.standings?.map((x) => x.playerId)}
+          />
+          <Link
+            href="/p/new"
+            className="inline-flex min-h-14 items-center justify-center rounded-2xl bg-violeta font-display text-xl font-bold text-white"
+          >
+            {copy.game.playAgain}
+          </Link>
+        </div>
+      );
+  }
+}
+
+function PlayerLobby({
+  s,
+  meP,
+  actions,
+  isHost,
+}: {
+  s: PublicRoomState;
+  meP: PublicPlayer;
+  actions: Actions;
+  isHost: boolean;
+}) {
+  const [startError, setStartError] = useState<string | null>(null);
+  const connected = s.players.filter((p) => p.connected).length;
+  const blocker =
+    connected < 2
+      ? copy.lobby.needPlayers
+      : s.screens.connected === 0
+        ? copy.lobby.needScreen
+        : null;
+  return (
+    <div className="flex w-full flex-col gap-5">
+      <div className="text-center">
+        <p className="font-display text-sm tracking-[0.3em] text-niebla">{s.code}</p>
+        <h1 className="font-display text-3xl font-extrabold leading-tight">
+          {isHost ? copy.lobby.players(s.players.length) : copy.lobby.waitingHost}
+        </h1>
+        <p className="text-niebla">{copy.lobby.songs(s.trackCount)}</p>
+      </div>
+      <PlayerList
+        snapshot={s}
+        meId={meP.id}
+        onKick={
+          isHost
+            ? (id, name) => {
+                if (window.confirm(copy.host.kickConfirm(name))) actions.host.kick(id);
+              }
+            : undefined
+        }
+      />
+      <AddSongs
+        onAdd={async (ids) => {
+          try {
+            const ack = await actions.addTracks(ids);
+            return ack.ok ? { ok: true } : { ok: false, message: ack.message };
+          } catch {
+            return { ok: false };
+          }
+        }}
+      />
+      {isHost && (
+        <div className="flex flex-col gap-3">
+          {s.screens.connected === 0 && <ScreenLink code={s.code} />}
+          <Button
+            className="min-h-16 text-2xl"
+            disabled={!!blocker}
+            onClick={async () => {
+              setStartError(null);
+              try {
+                const ack = await actions.host.start();
+                if (!ack.ok) setStartError(ack.message);
+              } catch {
+                setStartError(copy.errors.generic);
+              }
+            }}
+          >
+            {copy.lobby.start}
+          </Button>
+          {(blocker || startError) && (
+            <p className="text-center text-niebla">{startError ?? blocker}</p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function BuzzPhase({
+  s,
+  meP,
+  onBuzz,
+}: {
+  s: PublicRoomState;
+  meP: PublicPlayer;
+  onBuzz: () => void;
+}) {
+  const now = useServerNow(50);
+  const key = `${s.round}-${s.level}`;
+  const [pressedKey, setPressedKey] = useState<string | null>(null);
+  const snippetLive = s.phase === 'SNIPPET_PLAYING' && !!s.snippet && now >= s.snippet.startAt;
+  let state: BuzzerState = 'waiting';
+  if (meP.lockedReason) state = 'locked';
+  else if (s.buzzWinnerId === meP.id) state = 'won';
+  else if (pressedKey === key && s.phase !== 'ROUND_INTRO') state = 'pressed';
+  else if (snippetLive || s.phase === 'BUZZ_WAIT') state = 'ready';
+
+  const press = () => {
+    if (state !== 'ready') return;
+    setPressedKey(key);
+    onBuzz();
+  };
+  const pressRef = useRef(press);
+  useEffect(() => {
+    pressRef.current = press;
+  });
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code !== 'Space' || e.repeat) return;
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      e.preventDefault();
+      pressRef.current();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  return (
+    <div className="flex flex-col items-center gap-4">
+      <p className="font-display text-lg font-bold text-niebla">
+        {s.phase === 'ROUND_INTRO'
+          ? copy.game.round(s.round, s.totalRounds)
+          : copy.game.level(s.level + 1)}
+      </p>
+      <Buzzer
+        state={state}
+        reason={meP.lockedReason ? lockText[meP.lockedReason] : undefined}
+        onPress={press}
+      />
+    </div>
+  );
+}
+
+function SomeoneBuzzed({ s }: { s: PublicRoomState }) {
+  const winner = nameOf(s, s.buzzWinnerId);
+  return (
+    <div className="flex flex-col items-center gap-4 text-center">
+      {winner && <Avatar avatar={winner.avatar} size="xl" />}
+      <p className="font-display text-4xl font-extrabold">
+        {copy.game.buzzedBy(winner?.name ?? '')}
+      </p>
+      <Countdown deadlineAt={s.deadlineAt} totalMs={s.settings.answerTimeMs} />
+    </div>
+  );
+}
+
+function AnswerForm({ s, actions }: { s: PublicRoomState; actions: Actions }) {
+  const [text, setText] = useState('');
+  const [sent, setSent] = useState(false);
+  const { allowTyping, allowHumming } = s.settings;
+  return (
+    <div className="flex w-full flex-col items-center gap-5">
+      <div className="flex items-center gap-4">
+        <p className="font-display text-3xl font-extrabold text-lima">{copy.game.youWon}</p>
+        <Countdown deadlineAt={s.deadlineAt} totalMs={s.settings.answerTimeMs} size={56} />
+      </div>
+      {allowTyping && (
+        <form
+          className="flex w-full flex-col gap-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const t = text.trim();
+            if (!t || sent) return;
+            setSent(true);
+            actions.typed(t);
+          }}
+        >
+          <input
+            autoFocus
+            value={text}
+            maxLength={80}
+            onChange={(e) => setText(e.target.value)}
+            placeholder={copy.game.answerPlaceholder}
+            aria-label={copy.game.answerPlaceholder}
+            enterKeyHint="send"
+            autoComplete="off"
+            className="min-h-16 w-full rounded-2xl border-2 border-violeta/50 bg-noche-2 px-4 text-2xl outline-none focus:border-lima"
+          />
+          <Button type="submit" disabled={!text.trim() || sent} className="min-h-14 text-xl">
+            {sent ? copy.game.waitOthers : copy.game.send}
+          </Button>
+        </form>
+      )}
+      {allowHumming && (
+        <Button
+          variant="secondary"
+          disabled={sent}
+          onClick={() => {
+            setSent(true);
+            actions.hum();
+          }}
+          className="w-full"
+        >
+          {copy.game.hum}
+        </Button>
+      )}
+    </div>
+  );
+}
+
+function VotePhase({
+  s,
+  meP,
+  myVote,
+  onVote,
+}: {
+  s: PublicRoomState;
+  meP: PublicPlayer;
+  myVote: 'yes' | 'no' | null;
+  onVote: (v: 'yes' | 'no') => void;
+}) {
+  const vote = s.vote;
+  const canVote = !!vote && vote.eligibleIds.includes(meP.id) && !myVote;
+  const onVoteRef = useRef(onVote);
+  useEffect(() => {
+    onVoteRef.current = onVote;
+  });
+  useEffect(() => {
+    if (!canVote) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === '1') onVoteRef.current('yes');
+      if (e.key === '2') onVoteRef.current('no');
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [canVote]);
+  if (!vote) return null;
+  const subject = nameOf(s, vote.subjectId);
+  const mine = vote.subjectId === meP.id;
+  const question =
+    vote.kind === 'hum'
+      ? mine
+        ? copy.game.youHum
+        : copy.game.humming(subject?.name ?? '')
+      : mine
+        ? copy.game.youDoubtful
+        : copy.game.doubtful(subject?.name ?? '', vote.typedText ?? '');
+
+  return (
+    <div className="flex w-full flex-col items-center gap-6 text-center">
+      {subject && <Avatar avatar={subject.avatar} size="lg" />}
+      <p className="font-display text-2xl font-bold leading-snug">{question}</p>
+      {canVote ? (
+        <div className="grid w-full grid-cols-2 gap-3">
+          <button
+            type="button"
+            onClick={() => onVote('yes')}
+            className="min-h-28 rounded-3xl bg-lima font-display text-2xl font-extrabold text-noche shadow-[0_6px_0_#4d7c0f] active:translate-y-1 active:shadow-[0_2px_0_#4d7c0f]"
+          >
+            {copy.game.voteYes}
+          </button>
+          <button
+            type="button"
+            onClick={() => onVote('no')}
+            className="min-h-28 rounded-3xl bg-rojo font-display text-2xl font-extrabold text-white shadow-[0_6px_0_#9f1239] active:translate-y-1 active:shadow-[0_2px_0_#9f1239]"
+          >
+            {copy.game.voteNo}
+          </button>
+        </div>
+      ) : (
+        <>
+          {myVote && <p className="text-niebla">{copy.game.voted}</p>}
+          <VoteBars yes={vote.yes} no={vote.no} eligible={vote.eligibleIds.length} />
+        </>
+      )}
+      <Countdown deadlineAt={vote.deadlineAt} totalMs={s.settings.voteTimeMs} size={56} />
+    </div>
+  );
+}

@@ -20,9 +20,12 @@ pnpm install
 pnpm dev               # web :3000 + server :4000 en paralelo
 pnpm -F web dev
 pnpm -F server dev
+MUSIC_FIXTURES=1 pnpm dev   # sin red: catálogo de 24 temas falsos + audio generado
+pnpm -F server fixtures:record  # regraba fixtures reales de Deezer/Spotify (necesita red)
 pnpm test              # vitest en todo el monorepo
 pnpm -F shared test --coverage
-pnpm e2e               # playwright
+pnpm e2e               # playwright: Pantalla + 3 jugadores (levanta server con fixtures)
+E2E_SHOTS=/tmp/shots pnpm e2e  # además guarda capturas de cada momento
 pnpm lint && pnpm typecheck
 supabase start         # Supabase local (Docker)
 supabase db reset      # aplica migrations + seed

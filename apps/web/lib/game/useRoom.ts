@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import type { Avatar, ErrorCode, JoinAck } from '@lasaco/shared';
 import { getSocket } from './socket';
 import { pushMoment, useGame } from './store';
@@ -102,27 +102,31 @@ export function useRoom(code: string, role: 'player' | 'screen') {
     };
   }, [code, role, join]);
 
-  const actions = {
-    buzz: () => getSocket().socket.emit('buzz', { clientSeq: ++seq.current }),
-    typed: (text: string) => getSocket().socket.emit('answer:typed', { text }),
-    hum: () => getSocket().socket.emit('answer:hum', {}),
-    vote: (value: 'yes' | 'no') => {
-      useGame.setState({ myVote: value });
-      getSocket().socket.emit('vote:cast', { value });
-    },
-    audioReady: (unlocked: boolean) => getSocket().socket.emit('audio:ready', { unlocked }),
-    audioLoaded: (round: number) => getSocket().socket.emit('audio:loaded', { round }),
-    addTracks: (deezerIds: number[]) =>
-      getSocket().socket.timeout(15000).emitWithAck('room:add_tracks', { deezerIds }),
-    host: {
-      start: () => getSocket().socket.timeout(5000).emitWithAck('host:start', {}),
-      pause: () => getSocket().socket.emit('host:pause', {}),
-      resume: () => getSocket().socket.emit('host:resume', {}),
-      skip: () => getSocket().socket.emit('host:skip', {}),
-      next: () => getSocket().socket.emit('host:next', {}),
-      kick: (playerId: string) => getSocket().socket.emit('host:kick', { playerId }),
-    },
-  };
+  // Stable identity: screens subscribe audio handlers with these callbacks.
+  const actions = useMemo(
+    () => ({
+      buzz: () => getSocket().socket.emit('buzz', { clientSeq: ++seq.current }),
+      typed: (text: string) => getSocket().socket.emit('answer:typed', { text }),
+      hum: () => getSocket().socket.emit('answer:hum', {}),
+      vote: (value: 'yes' | 'no') => {
+        useGame.setState({ myVote: value });
+        getSocket().socket.emit('vote:cast', { value });
+      },
+      audioReady: (unlocked: boolean) => getSocket().socket.emit('audio:ready', { unlocked }),
+      audioLoaded: (round: number) => getSocket().socket.emit('audio:loaded', { round }),
+      addTracks: (deezerIds: number[]) =>
+        getSocket().socket.timeout(15000).emitWithAck('room:add_tracks', { deezerIds }),
+      host: {
+        start: () => getSocket().socket.timeout(5000).emitWithAck('host:start', {}),
+        pause: () => getSocket().socket.emit('host:pause', {}),
+        resume: () => getSocket().socket.emit('host:resume', {}),
+        skip: () => getSocket().socket.emit('host:skip', {}),
+        next: () => getSocket().socket.emit('host:next', {}),
+        kick: (playerId: string) => getSocket().socket.emit('host:kick', { playerId }),
+      },
+    }),
+    [],
+  );
 
   return { join, actions };
 }
