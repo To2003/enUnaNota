@@ -1,9 +1,10 @@
 import { devices, expect, test, type Browser, type Page } from '@playwright/test';
 
 const SHOTS = process.env.E2E_SHOTS; // folder for screenshots (optional, design review)
-const links = [900001, 900002, 900003, 900004, 900005].map(
-  (id) => `https://www.deezer.com/track/${id}`,
-);
+// E2E_LINKS (space separated) runs the same match against a real server with real songs.
+const links = process.env.E2E_LINKS?.split(/\s+/).filter(Boolean) ?? [
+  ...[900001, 900002, 900003, 900004, 900005].map((id) => `https://www.deezer.com/track/${id}`),
+];
 
 async function shot(page: Page, name: string) {
   if (!SHOTS) return;
@@ -16,6 +17,8 @@ async function shot(page: Page, name: string) {
 const consoleErrors: string[] = [];
 function watchConsole(page: Page, who: string) {
   page.on('console', (m) => {
+    // With real songs, album covers come straight from Deezer's image CDN; a sandbox may block it.
+    if (process.env.E2E_LINKS && m.text().startsWith('Failed to load resource')) return;
     if (m.type() === 'error') consoleErrors.push(`[${who}] ${m.text()}`);
   });
   page.on('pageerror', (e) => consoleErrors.push(`[${who}] ${e.message}`));
@@ -64,7 +67,7 @@ test('screen + 3 players play a full match (hum, vote, wrong answer, skip)', asy
     await expect(search).toBeEnabled({ timeout: 1000 });
   }).toPass();
   await search.click();
-  await expect(screen.getByText('5 canciones listas')).toBeVisible();
+  await expect(screen.getByText(`${links.length} canciones listas`)).toBeVisible();
   await screen.getByRole('slider').fill('3');
   await shot(screen, '02-new');
   await screen.getByRole('button', { name: 'Crear sala' }).click();
@@ -77,6 +80,7 @@ test('screen + 3 players play a full match (hum, vote, wrong answer, skip)', asy
   const tomi = await newPlayer(browser, code, 'Tomi');
   const caro = await newPlayer(browser, code, 'Caro');
   await expect(screen.getByText('3 jugadores')).toBeVisible();
+  await expect(screen.getByText(`${links.length} canciones en la ensalada`)).toBeVisible();
   await shot(screen, '03-screen-lobby');
   await shot(juli, '04-player-lobby');
 

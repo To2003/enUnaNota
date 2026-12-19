@@ -26,6 +26,7 @@ pnpm test              # vitest en todo el monorepo
 pnpm -F shared test --coverage
 pnpm e2e               # playwright: Pantalla + 3 jugadores (levanta server con fixtures)
 E2E_SHOTS=/tmp/shots pnpm e2e  # además guarda capturas de cada momento
+E2E_LINKS="<links>" pnpm e2e    # misma partida con temas reales (server sin fixtures ya levantado)
 pnpm lint && pnpm typecheck
 supabase start         # Supabase local (Docker)
 supabase db reset      # aplica migrations + seed

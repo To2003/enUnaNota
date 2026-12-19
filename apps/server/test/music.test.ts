@@ -2,7 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { parseInput } from '../src/music/parse';
 import { parseSpotifyPage, SpotifyMetaClient } from '../src/music/spotify';
 import { DeezerClient } from '../src/music/deezer';
-import { MusicResolver, scoreCandidate, toEngineTrack } from '../src/music/resolver';
+import {
+  AUTO_ACCEPT_CONFIDENCE,
+  MusicResolver,
+  scoreCandidate,
+  toEngineTrack,
+} from '../src/music/resolver';
+import type { DeezerTrack } from '../src/music/types';
 import { AudioTokenStore, generateMelodyWav } from '../src/music/audio';
 import {
   FIXTURE_TRACKS,
@@ -77,6 +83,28 @@ describe('Spotify metadata without the Web API (ADR-002)', () => {
       title: 'Tusa',
       artist: 'KAROL G & Nicki Minaj',
     });
+  });
+  it('parses REAL Spotify pages recorded on 2026-12-19 (test/fixtures/live)', () => {
+    expect(
+      parseSpotifyPage(fixture('live/spotify-page-6habFhsOp2NvshLv26DqMb.html')),
+    ).toMatchObject({
+      title: 'Despacito',
+      artist: 'Luis Fonsi, Daddy Yankee',
+    });
+    expect(
+      parseSpotifyPage(fixture('live/spotify-page-7k4t7uLgtOxPwTpFmtJNTY.html')),
+    ).toMatchObject({
+      title: 'Tusa',
+      artist: 'KAROL G, Nicki Minaj',
+    });
+  });
+  it('auto-accepts the right track from a REAL Deezer search response', () => {
+    const real = JSON.parse(fixture('live/deezer-search-1.json')) as { data: DeezerTrack[] };
+    const meta = { title: 'Persiana Americana', artist: 'Soda Stereo', durationS: 292 };
+    const scored = real.data.map((t) => ({ t, score: scoreCandidate(meta, t) }));
+    scored.sort((a, b) => b.score - a.score);
+    expect(scored[0]?.t.title).toBe('Persiana Americana');
+    expect(scored[0]?.score).toBeGreaterThanOrEqual(AUTO_ACCEPT_CONFIDENCE);
   });
   it('uses oEmbed for title/thumbnail and caches', async () => {
     const f = fakeFetch([
