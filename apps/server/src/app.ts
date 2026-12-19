@@ -13,7 +13,11 @@ export async function buildServer(config: ServerConfig): Promise<LaSacoServer> {
   const app = Fastify({ logger: { level: config.logLevel } });
   await app.register(cors, { origin: config.allowedOrigins });
 
-  app.get('/health', async () => ({ ok: true, app: APP_NAME, uptimeS: Math.round(process.uptime()) }));
+  app.get('/health', async () => ({
+    ok: true,
+    app: APP_NAME,
+    uptimeS: Math.round(process.uptime()),
+  }));
 
   const io = new IOServer(app.server, { cors: { origin: config.allowedOrigins } });
   const game = io.of('/game');

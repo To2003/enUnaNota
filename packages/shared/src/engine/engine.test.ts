@@ -1,0 +1,862 @@
+import { describe, expect, it } from 'vitest';
+import { Sim, TRACKS } from './test-utils';
+import { createEngine, reduce, toPublicState, DEFAULT_ENGINE_CONFIG } from './index';
+import { parseSettings, DEFAULT_SETTINGS, matchSettingsSchema } from '../types/settings';
+import type { Effect } from './types';
+
+const titles = TRACKS.map((t) => t.title);
+function leaksTitle(value: unknown, title: string) {
+  return JSON.stringify(value).toLowerCase().includes(title.toLowerCase());
+}
+
+describe('settings (SPEC §3.2)', () => {
+  it('has the documented defaults', () => {
+    expect(DEFAULT_SETTINGS).toMatchObject({
+      mode: 'screen',
+      songCount: 10,
+      snippetLevelsMs: [1000, 2000, 4000, 8000],
+      pointsByLevel: [3, 2, 1, 1],
+      ownSongsLocked: true,
+      answerTimeMs: 15000,
+      voteTimeMs: 12000,
+    });
+  });
+  it('rejects inconsistent settings', () => {
+    expect(matchSettingsSchema.safeParse({ pointsByLevel: [1] }).success).toBe(false);
+    expect(matchSettingsSchema.safeParse({ allowTyping: false, allowHumming: false }).success).toBe(
+      false,
+    );
+    expect(matchSettingsSchema.safeParse({ songCount: 2 }).success).toBe(false);
+  });
+});
+
+describe('lobby', () => {
+  it('joins players up to 12', () => {
+    const sim = new Sim({ players: 12 });
+    expect(sim.state.players).toHaveLength(12);
+    const fx = sim.join('p13');
+    expect(fx).toContainEqual({ type: 'error', code: 'ROOM_FULL', playerId: 'p13' });
+    expect(sim.state.players).toHaveLength(12);
+  });
+
+  it('re-joining with the same id updates the player instead of duplicating', () => {
+    const sim = new Sim({ players: 2 });
+    sim.join('p1', 'Juli');
+    expect(sim.state.players).toHaveLength(2);
+    expect(sim.state.players[0]?.name).toBe('Juli');
+  });
+
+  it('needs 2 connected players and at least one track to start', () => {
+    const one = new Sim({ players: 1 });
+    expect(one.dispatch({ type: 'START' })).toContainEqual({
+      type: 'error',
+      code: 'NOT_ENOUGH_PLAYERS',
+    });
+    expect(one.state.phase).toBe('LOBBY');
+
+    const noTracks = new Sim({ players: 2, tracks: [] });
+    expect(noTracks.dispatch({ type: 'START' })).toContainEqual({
+      type: 'error',
+      code: 'NO_TRACKS',
+    });
+
+    const disconnected = new Sim({ players: 2 });
+    disconnected.dispatch({ type: 'PLAYER_CONNECTION', playerId: 'p2', connected: false });
+    expect(disconnected.dispatch({ type: 'START' })).toContainEqual({
+      type: 'error',
+      code: 'NOT_ENOUGH_PLAYERS',
+    });
+  });
+
+  it('removes players and adds tracks only in the lobby', () => {
+    const sim = new Sim({ players: 3, tracks: [] });
+    sim.dispatch({ type: 'PLAYER_REMOVE', playerId: 'p3' });
+    expect(sim.state.players.map((p) => p.id)).toEqual(['p1', 'p2']);
+    sim.dispatch({ type: 'ADD_TRACKS', tracks: [TRACKS[0]!, TRACKS[0]!, TRACKS[1]!] });
+    expect(sim.state.pool).toHaveLength(2);
+    sim.dispatch({ type: 'START' });
+    expect(sim.dispatch({ type: 'ADD_TRACKS', tracks: [TRACKS[2]!] })).toContainEqual({
+      type: 'error',
+      code: 'WRONG_PHASE',
+    });
+  });
+
+  it('rejects new players once the game started', () => {
+    const sim = new Sim({ players: 2 });
+    sim.dispatch({ type: 'START' });
+    expect(sim.join('late')).toContainEqual({
+      type: 'error',
+      code: 'GAME_IN_PROGRESS',
+      playerId: 'late',
+    });
+  });
+
+  it('updates settings only in the lobby', () => {
+    const sim = new Sim({ players: 2 });
+    sim.dispatch({ type: 'UPDATE_SETTINGS', settings: parseSettings({ songCount: 5 }) });
+    expect(sim.state.settings.songCount).toBe(5);
+    sim.dispatch({ type: 'START' });
+    expect(sim.dispatch({ type: 'UPDATE_SETTINGS', settings: DEFAULT_SETTINGS })).toContainEqual({
+      type: 'error',
+      code: 'WRONG_PHASE',
+    });
+  });
+});
+
+describe('round intro and snippets', () => {
+  it('picks min(songCount, pool) tracks without repetition, least played first', () => {
+    const tracks = TRACKS.map((t, i) => ({ ...t, timesPlayed: i < 3 ? 5 : 0 }));
+    const sim = new Sim({ settings: { songCount: 3 }, tracks });
+    sim.dispatch({ type: 'START' });
+    expect(sim.state.queue.map((t) => t.id).sort()).toEqual(['t4', 't5', 't6']);
+    const big = new Sim({ settings: { songCount: 50 } });
+    big.dispatch({ type: 'START' });
+    expect(big.state.queue).toHaveLength(TRACKS.length);
+    expect(new Set(big.state.queue.map((t) => t.id)).size).toBe(TRACKS.length);
+  });
+
+  it('asks the server to prepare audio and waits for it (max introMaxMs)', () => {
+    const sim = new Sim();
+    const fx = sim.dispatch({ type: 'START' });
+    expect(sim.state.phase).toBe('ROUND_INTRO');
+    expect(fx).toContainEqual({ type: 'prepare_audio', round: 1, trackId: sim.currentTrack.id });
+    sim.advance(DEFAULT_ENGINE_CONFIG.introMs);
+    expect(sim.state.phase).toBe('ROUND_INTRO');
+    sim.advance(DEFAULT_ENGINE_CONFIG.introMaxMs - DEFAULT_ENGINE_CONFIG.introMs);
+    expect(sim.state.phase).toBe('SNIPPET_PLAYING');
+  });
+
+  it('starts right after the intro when audio was already loaded', () => {
+    const sim = new Sim();
+    sim.dispatch({ type: 'START' });
+    sim.dispatch({ type: 'AUDIO_LOADED', round: 99 }); // stale round: ignored
+    expect(sim.state.round?.audioReady).toBe(false);
+    sim.dispatch({ type: 'AUDIO_LOADED', round: 1 });
+    sim.advance(DEFAULT_ENGINE_CONFIG.introMs);
+    expect(sim.state.phase).toBe('SNIPPET_PLAYING');
+  });
+
+  it('starts as soon as audio loads after the intro elapsed', () => {
+    const sim = new Sim();
+    sim.dispatch({ type: 'START' });
+    sim.advance(DEFAULT_ENGINE_CONFIG.introMs + 200);
+    expect(sim.state.phase).toBe('ROUND_INTRO');
+    sim.dispatch({ type: 'AUDIO_LOADED', round: 1 });
+    expect(sim.state.phase).toBe('SNIPPET_PLAYING');
+  });
+
+  it('plays level 1 with a lead time and opens the buzzer', () => {
+    const sim = new Sim();
+    sim.dispatch({ type: 'START' });
+    sim.dispatch({ type: 'AUDIO_LOADED', round: 1 });
+    sim.advance(DEFAULT_ENGINE_CONFIG.introMs);
+    const play = sim.effects.find((e) => e.type === 'play');
+    expect(play).toMatchObject({
+      type: 'play',
+      round: 1,
+      level: 0,
+      durationMs: 1000,
+      startAt: sim.now + 400,
+      offsetMs: 0,
+    });
+    expect(sim.emitted('buzz:open')).toHaveLength(1);
+    expect(sim.pub.snippet).toEqual({ level: 0, startAt: sim.now + 400, durationMs: 1000 });
+  });
+
+  it('extends through every level and gives up without points (CU-20)', () => {
+    const sim = new Sim();
+    sim.startAndListen();
+    const levels: number[] = [];
+    for (let level = 0; level < 4; level++) {
+      expect(sim.state.phase).toBe('SNIPPET_PLAYING');
+      levels.push(sim.state.round!.level);
+      sim.until('BUZZ_WAIT');
+      if (level < 3) {
+        expect(sim.pub.deadlineAt).toBe(sim.now + 5000);
+        sim.until('SNIPPET_PLAYING');
+      }
+    }
+    expect(levels).toEqual([0, 1, 2, 3]);
+    expect(sim.pub.deadlineAt).toBe(sim.now + 8000);
+    sim.advance(8000);
+    expect(sim.state.phase).toBe('REVEAL');
+    expect(sim.pub.reveal).toMatchObject({ winnerId: null, method: 'none', pointsAwarded: 0 });
+    const durations = sim.effects
+      .filter((e) => e.type === 'play' && e.level !== null)
+      .map((e) => (e as { durationMs: number }).durationMs);
+    expect(durations).toEqual([1000, 2000, 4000, 8000]);
+  });
+
+  it('non-progressive snippets repeat level 1 and score pointsByLevel[0]', () => {
+    const sim = new Sim({ settings: { progressiveSnippets: false } });
+    sim.startAndListen();
+    sim.until('BUZZ_WAIT');
+    sim.until('SNIPPET_PLAYING');
+    expect(sim.pub.snippet?.durationMs).toBe(1000);
+    sim.advance(500);
+    sim.win('p1');
+    sim.type('p1', sim.currentTrack.title);
+    expect(sim.pub.reveal?.pointsAwarded).toBe(3);
+  });
+});
+
+describe('buzzer (SPEC §9)', () => {
+  it('locks a player that presses 3 times before the snippet starts', () => {
+    const sim = new Sim();
+    sim.dispatch({ type: 'START' });
+    sim.buzz('p1');
+    sim.buzz('p1');
+    expect(sim.pub.players.find((p) => p.id === 'p1')?.lockedReason).toBeNull();
+    sim.dispatch({ type: 'AUDIO_LOADED', round: 1 });
+    sim.until('SNIPPET_PLAYING');
+    sim.buzz('p1'); // still before startAt (lead time) → early
+    expect(sim.pub.players.find((p) => p.id === 'p1')?.lockedReason).toBe('spam');
+    sim.advance(500);
+    sim.buzz('p1');
+    expect(sim.state.phase).toBe('SNIPPET_PLAYING');
+  });
+
+  it('first valid buzz stops the audio and opens a 150 ms window', () => {
+    const sim = new Sim();
+    sim.startAndListen();
+    sim.clearEffects();
+    sim.buzz('p2');
+    expect(sim.state.phase).toBe('BUZZ_RESOLVING');
+    expect(sim.effects).toContainEqual({ type: 'stop', at: sim.now });
+    expect(sim.effects).toContainEqual(
+      expect.objectContaining({ type: 'cancel', id: 'snippet_end' }),
+    );
+    sim.advance(150);
+    expect(sim.state.phase).toBe('ANSWERING');
+    expect(sim.pub.buzzWinnerId).toBe('p2');
+    expect(sim.emitted('buzz:won')[0]).toMatchObject({ playerId: 'p2' });
+  });
+
+  it('the lowest compensated time inside the window wins, latency capped at 150 ms', () => {
+    const sim = new Sim({ players: 4 });
+    sim.startAndListen();
+    const t0 = sim.now;
+    sim.buzz('p1', 20); // compensated t0-20
+    sim.advance(60);
+    sim.buzz('p2', 120); // compensated t0+60-120 = t0-60 → best
+    sim.advance(60);
+    sim.buzz('p3', 400); // capped at 150: t0+120-150 = t0-30
+    sim.buzz('p2', 120); // duplicate ignored
+    sim.advance(40); // window closes at t0+150
+    expect(sim.state.phase).toBe('ANSWERING');
+    expect(sim.pub.buzzWinnerId).toBe('p2');
+    expect(sim.state.round!.reactionMs).toBe(t0 - 60 - sim.state.round!.snippetStartAt!);
+    sim.buzz('p4'); // after window → ignored
+    expect(sim.pub.buzzWinnerId).toBe('p2');
+  });
+
+  it('exact compensated tie → earliest arrival wins', () => {
+    const sim = new Sim();
+    sim.startAndListen();
+    sim.buzz('p1', 0);
+    sim.advance(50);
+    sim.buzz('p2', 50);
+    sim.advance(100);
+    expect(sim.pub.buzzWinnerId).toBe('p1');
+  });
+
+  it('ignores buzzes from locked, unknown or disconnected players and in other phases', () => {
+    const sim = new Sim();
+    sim.buzz('p1'); // lobby
+    expect(sim.state.phase).toBe('LOBBY');
+    sim.startAndListen();
+    sim.buzz('ghost');
+    sim.dispatch({ type: 'PLAYER_CONNECTION', playerId: 'p3', connected: false });
+    sim.buzz('p3');
+    expect(sim.state.phase).toBe('SNIPPET_PLAYING');
+  });
+});
+
+describe('typed answers (CU-17)', () => {
+  it('correct answer scores pointsByLevel and reveals', () => {
+    const sim = new Sim();
+    sim.startAndListen();
+    sim.win('p1');
+    sim.type('p1', sim.currentTrack.title.toLowerCase());
+    expect(sim.state.phase).toBe('REVEAL');
+    expect(sim.score('p1')).toBe(3);
+    expect(sim.emitted('answer:typed_result')[0]).toMatchObject({
+      playerId: 'p1',
+      verdict: 'correct',
+    });
+    const reveal = sim.emitted('round:reveal')[0]!;
+    expect(reveal).toMatchObject({
+      round: 1,
+      winnerId: 'p1',
+      method: 'typed',
+      pointsAwarded: 3,
+      scores: { p1: 3 },
+    });
+    expect(reveal.track.title).toBe(sim.currentTrack.title);
+    expect(sim.effects).toContainEqual(
+      expect.objectContaining({ type: 'play', level: null, offsetMs: 0, durationMs: 5000 }),
+    );
+  });
+
+  it('scores less on later levels', () => {
+    const sim = new Sim();
+    sim.startAndListen();
+    sim.until('BUZZ_WAIT');
+    sim.until('SNIPPET_PLAYING');
+    sim.until('BUZZ_WAIT');
+    sim.until('SNIPPET_PLAYING'); // level 3 (index 2)
+    sim.advance(1000);
+    sim.win('p1');
+    sim.type('p1', sim.currentTrack.title);
+    expect(sim.score('p1')).toBe(1);
+  });
+
+  it('speed bonus adds 1 point for reactions under 1.5 s', () => {
+    const fast = new Sim({ settings: { speedBonus: true } });
+    fast.startAndListen();
+    fast.win('p1');
+    fast.type('p1', fast.currentTrack.title);
+    expect(fast.score('p1')).toBe(4);
+
+    const slow = new Sim({ settings: { speedBonus: true } });
+    slow.startAndListen();
+    slow.advance(1500);
+    slow.win('p1');
+    slow.type('p1', slow.currentTrack.title);
+    expect(slow.score('p1')).toBe(3);
+  });
+
+  it('wrong answer locks the player, replays the same level and reopens the buzzer', () => {
+    const sim = new Sim({ settings: { wrongPenalty: 1 } });
+    sim.startAndListen();
+    sim.win('p1');
+    sim.clearEffects();
+    sim.type('p1', 'cualquier verdura');
+    expect(sim.emitted('answer:typed_result')[0]).toMatchObject({
+      verdict: 'wrong',
+      text: 'cualquier verdura',
+    });
+    expect(sim.state.phase).toBe('SNIPPET_PLAYING');
+    expect(sim.pub.players.find((p) => p.id === 'p1')?.lockedReason).toBe('wrong');
+    expect(sim.score('p1')).toBe(0); // penalty never goes below 0
+    expect(sim.effects).toContainEqual(expect.objectContaining({ type: 'play', level: 0 }));
+    expect(sim.emitted('buzz:open')[0]?.lockedPlayerIds).toEqual(['p1']);
+    sim.advance(500);
+    sim.buzz('p1');
+    expect(sim.state.phase).toBe('SNIPPET_PLAYING');
+    sim.win('p2');
+    expect(sim.pub.buzzWinnerId).toBe('p2');
+  });
+
+  it('penalty subtracts from a positive score', () => {
+    const sim = new Sim({ settings: { wrongPenalty: 2 } });
+    sim.startAndListen();
+    sim.win('p1');
+    sim.type('p1', sim.currentTrack.title);
+    sim.until('ROUND_INTRO');
+    sim.dispatch({ type: 'AUDIO_LOADED', round: 2 });
+    sim.until('SNIPPET_PLAYING');
+    sim.advance(500);
+    sim.win('p1');
+    sim.type('p1', 'nada que ver');
+    expect(sim.score('p1')).toBe(1);
+  });
+
+  it('answer timeout counts as wrong', () => {
+    const sim = new Sim();
+    sim.startAndListen();
+    sim.win('p1');
+    expect(sim.pub.deadlineAt).toBe(sim.now + 15000);
+    sim.advance(15000);
+    expect(sim.pub.players.find((p) => p.id === 'p1')?.lockedReason).toBe('wrong');
+    expect(sim.state.phase).toBe('SNIPPET_PLAYING');
+  });
+
+  it('only the buzz winner can answer, and only if typing is allowed', () => {
+    const sim = new Sim();
+    sim.startAndListen();
+    sim.win('p1');
+    expect(sim.type('p2', 'x')).toContainEqual({
+      type: 'error',
+      code: 'NOT_YOUR_TURN',
+      playerId: 'p2',
+    });
+    const hum = new Sim({ settings: { allowTyping: false } });
+    hum.startAndListen();
+    hum.win('p1');
+    expect(hum.type('p1', 'x')).toContainEqual({
+      type: 'error',
+      code: 'TYPING_DISABLED',
+      playerId: 'p1',
+    });
+    const typ = new Sim({ settings: { allowHumming: false } });
+    typ.startAndListen();
+    typ.win('p1');
+    expect(typ.dispatch({ type: 'ANSWER_HUM', playerId: 'p1' })).toContainEqual({
+      type: 'error',
+      code: 'HUMMING_DISABLED',
+      playerId: 'p1',
+    });
+    expect(typ.dispatch({ type: 'ANSWER_HUM', playerId: 'p2' })).toContainEqual({
+      type: 'error',
+      code: 'NOT_YOUR_TURN',
+      playerId: 'p2',
+    });
+  });
+
+  it('all players locked → reveal without winner', () => {
+    const sim = new Sim({ players: 2 });
+    sim.startAndListen();
+    sim.win('p1');
+    sim.type('p1', 'no se');
+    sim.advance(500);
+    sim.win('p2');
+    sim.type('p2', 'ni idea');
+    expect(sim.state.phase).toBe('REVEAL');
+    expect(sim.pub.reveal).toMatchObject({ winnerId: null, method: 'none' });
+  });
+
+  it('the title never leaves the engine before the reveal', () => {
+    const sim = new Sim();
+    sim.startAndListen();
+    sim.until('BUZZ_WAIT');
+    sim.win('p1');
+    sim.type('p1', 'zzzz');
+    const title = sim.currentTrack.title;
+    const beforeReveal = sim.effects.filter((e) => e.type !== 'game_over');
+    expect(beforeReveal.some((e) => leaksTitle(e, title))).toBe(false);
+    expect(leaksTitle(sim.pub, title)).toBe(false);
+    expect(titles).toContain(title);
+  });
+});
+
+describe('humming and votes (CU-18, CU-19)', () => {
+  function humming(players = 3) {
+    const sim = new Sim({ players });
+    sim.startAndListen();
+    sim.win('p1');
+    sim.clearEffects();
+    sim.dispatch({ type: 'ANSWER_HUM', playerId: 'p1' });
+    return sim;
+  }
+
+  it('opens a vote for everyone but the hummer, without the answer', () => {
+    const sim = humming(3);
+    expect(sim.state.phase).toBe('VOTING');
+    const open = sim.emitted('vote:open')[0]!;
+    expect(open).toMatchObject({ kind: 'hum', subjectId: 'p1', eligibleIds: ['p2', 'p3'] });
+    expect(open.answer).toBeUndefined();
+    expect(leaksTitle(sim.pub, sim.currentTrack.title)).toBe(false);
+    expect(sim.pub.deadlineAt).toBe(sim.now + 12000);
+  });
+
+  it('approved hum scores like a typed answer (method hum)', () => {
+    const sim = humming(3);
+    sim.vote('p2', 'yes');
+    expect(sim.state.phase).toBe('VOTING');
+    expect(sim.emitted('vote:update').at(-1)).toEqual({ yes: 1, no: 0, eligible: 2 });
+    sim.vote('p3', 'yes');
+    expect(sim.emitted('vote:result')[0]).toEqual({ approved: true, yes: 2, no: 0 });
+    expect(sim.pub.reveal).toMatchObject({ winnerId: 'p1', method: 'hum', pointsAwarded: 3 });
+    expect(sim.state.players.find((p) => p.id === 'p1')?.stats.correctHum).toBe(1);
+  });
+
+  it('rejected hum locks the hummer and resumes the snippet', () => {
+    const sim = humming(3);
+    sim.vote('p2', 'no'); // 1 no ≥ half of 2 → rejected
+    expect(sim.emitted('vote:result')[0]).toMatchObject({ approved: false });
+    expect(sim.state.phase).toBe('SNIPPET_PLAYING');
+    expect(sim.pub.players.find((p) => p.id === 'p1')?.lockedReason).toBe('wrong');
+  });
+
+  it('1 eligible voter decides alone', () => {
+    const yes = humming(2);
+    yes.vote('p2', 'yes');
+    expect(yes.pub.reveal?.winnerId).toBe('p1');
+    const no = humming(2);
+    no.vote('p2', 'no');
+    expect(no.state.phase).toBe('SNIPPET_PLAYING');
+  });
+
+  it('7 eligible voters: closes at 4 yes (more than half) or 4 no (at least half)', () => {
+    const sim = humming(8);
+    for (const p of ['p2', 'p3', 'p4']) sim.vote(p, 'yes');
+    for (const p of ['p5', 'p6', 'p7']) sim.vote(p, 'no');
+    expect(sim.state.phase).toBe('VOTING');
+    sim.vote('p8', 'yes');
+    expect(sim.emitted('vote:result')[0]).toEqual({ approved: true, yes: 4, no: 3 });
+
+    const rejected = humming(8);
+    for (const p of ['p2', 'p3', 'p4', 'p5']) rejected.vote(p, 'no');
+    expect(rejected.emitted('vote:result')[0]).toMatchObject({ approved: false, no: 4 });
+  });
+
+  it('votes can change until closing; timeout with tie or no votes is rejected', () => {
+    const tie = humming(5); // 4 eligible
+    tie.vote('p2', 'no');
+    tie.vote('p2', 'yes'); // changed
+    tie.vote('p3', 'no');
+    expect(tie.emitted('vote:update').at(-1)).toEqual({ yes: 1, no: 1, eligible: 4 });
+    tie.advance(12000);
+    expect(tie.emitted('vote:result')[0]).toEqual({ approved: false, yes: 1, no: 1 });
+
+    const nobody = humming(3);
+    nobody.advance(12000);
+    expect(nobody.emitted('vote:result')[0]).toEqual({ approved: false, yes: 0, no: 0 });
+
+    const majority = humming(5);
+    majority.vote('p2', 'yes');
+    majority.advance(12000);
+    expect(majority.emitted('vote:result')[0]).toEqual({ approved: true, yes: 1, no: 0 });
+  });
+
+  it('the subject and outsiders cannot vote', () => {
+    const sim = humming(3);
+    expect(sim.vote('p1', 'yes')).toContainEqual({
+      type: 'error',
+      code: 'NOT_ELIGIBLE',
+      playerId: 'p1',
+    });
+    expect(sim.vote('ghost', 'yes')).toContainEqual({
+      type: 'error',
+      code: 'NOT_ELIGIBLE',
+      playerId: 'ghost',
+    });
+  });
+
+  it('a voter disconnecting shrinks the electorate; nobody left → approved', () => {
+    const sim = humming(4); // eligible p2 p3 p4
+    sim.vote('p2', 'yes');
+    sim.dispatch({ type: 'PLAYER_CONNECTION', playerId: 'p4', connected: false });
+    expect(sim.state.phase).toBe('VOTING');
+    sim.vote('p3', 'yes');
+    expect(sim.pub.reveal?.winnerId).toBe('p1');
+
+    const alone = humming(2);
+    alone.dispatch({ type: 'PLAYER_CONNECTION', playerId: 'p2', connected: false });
+    expect(alone.emitted('vote:result')[0]).toMatchObject({ approved: true });
+  });
+
+  it('a voter disconnecting can close the vote by threshold', () => {
+    const sim = humming(4); // eligible p2 p3 p4 (need yes > 1.5)
+    sim.vote('p2', 'yes');
+    sim.vote('p3', 'yes');
+    expect(sim.emitted('vote:result')[0]).toMatchObject({ approved: true });
+    const sim2 = humming(5); // eligible p2..p5: yes>2 or no>=2
+    sim2.vote('p2', 'no');
+    sim2.dispatch({ type: 'PLAYER_CONNECTION', playerId: 'p5', connected: false });
+    sim2.dispatch({ type: 'PLAYER_CONNECTION', playerId: 'p4', connected: false }); // eligible 2, no ≥ 1
+    expect(sim2.emitted('vote:result')[0]).toMatchObject({ approved: false });
+  });
+});
+
+describe('doubtful answers', () => {
+  function doubtful() {
+    const sim = new Sim({ keepOrder: true });
+    sim.startAndListen(); // first track: Despacito
+    sim.win('p1');
+    sim.clearEffects();
+    sim.type('p1', 'despa'); // short → capped → doubtful
+    return sim;
+  }
+
+  it('opens a vote showing what was typed and the real answer', () => {
+    const sim = doubtful();
+    expect(sim.emitted('answer:typed_result')[0]).toMatchObject({
+      verdict: 'doubtful',
+      text: 'despa',
+    });
+    expect(sim.emitted('vote:open')[0]).toMatchObject({
+      kind: 'doubtful',
+      typedText: 'despa',
+      answer: { title: 'Despacito', artist: 'Luis Fonsi' },
+    });
+    expect(sim.pub.vote).toMatchObject({ kind: 'doubtful', typedText: 'despa' });
+  });
+
+  it('approved → typed_vote points', () => {
+    const sim = doubtful();
+    sim.vote('p2', 'yes');
+    sim.vote('p3', 'yes');
+    expect(sim.pub.reveal).toMatchObject({
+      winnerId: 'p1',
+      method: 'typed_vote',
+      pointsAwarded: 3,
+    });
+  });
+
+  it('rejected → the song is burned: reveal without points', () => {
+    const sim = doubtful();
+    sim.vote('p2', 'no');
+    expect(sim.state.phase).toBe('REVEAL');
+    expect(sim.pub.reveal).toMatchObject({ winnerId: null, method: 'none', pointsAwarded: 0 });
+    expect(sim.state.players.find((p) => p.id === 'p1')?.stats.wrong).toBe(1);
+  });
+});
+
+describe('own songs (SPEC §3.4)', () => {
+  const mine = [{ ...TRACKS[0]!, addedBy: 'p1' }];
+  it('locks the uploader', () => {
+    const sim = new Sim({ tracks: mine, players: 2 });
+    sim.startAndListen();
+    expect(sim.pub.players.find((p) => p.id === 'p1')?.lockedReason).toBe('own');
+    expect(sim.pub.reveal).toBeNull();
+  });
+  it('is ignored when it would lock every connected player', () => {
+    const sim = new Sim({ tracks: mine, players: 2 });
+    sim.dispatch({ type: 'START' });
+    // p2 dropped before the round started → only p1 is connected
+    const solo = new Sim({ tracks: mine, players: 2 });
+    solo.dispatch({ type: 'PLAYER_CONNECTION', playerId: 'p2', connected: false });
+    solo.dispatch({
+      type: 'PLAYER_JOIN',
+      player: { id: 'p3', name: 'P3', avatar: { emoji: 'x', color: '#000000' } },
+    });
+    solo.dispatch({ type: 'PLAYER_CONNECTION', playerId: 'p3', connected: false });
+    solo.dispatch({ type: 'PLAYER_CONNECTION', playerId: 'p2', connected: true });
+    solo.dispatch({ type: 'START' });
+    solo.dispatch({ type: 'PLAYER_CONNECTION', playerId: 'p2', connected: false });
+    expect(solo.state.round?.locks.p1).toBe('own');
+    // a fresh round where only the uploader is connected ignores the lock
+    const alone = new Sim({
+      tracks: [...mine, { ...TRACKS[1]!, addedBy: 'p1' }],
+      players: 2,
+      keepOrder: true,
+    });
+    alone.startAndListen();
+    alone.dispatch({ type: 'PLAYER_CONNECTION', playerId: 'p2', connected: false });
+    expect(alone.state.phase).toBe('REVEAL'); // p1 locked + p2 gone → nobody can buzz
+    alone.until('ROUND_INTRO');
+    expect(alone.state.round?.locks.p1).toBeUndefined();
+    expect(sim.state.round?.locks.p1).toBe('own');
+  });
+  it('can be turned off', () => {
+    const sim = new Sim({ tracks: mine, players: 2, settings: { ownSongsLocked: false } });
+    sim.startAndListen();
+    expect(sim.pub.players.find((p) => p.id === 'p1')?.lockedReason).toBeNull();
+  });
+});
+
+describe('connection changes', () => {
+  it('buzz winner disconnecting is treated as an answer timeout', () => {
+    const sim = new Sim();
+    sim.startAndListen();
+    sim.win('p1');
+    sim.dispatch({ type: 'PLAYER_CONNECTION', playerId: 'p1', connected: false });
+    expect(sim.state.phase).toBe('SNIPPET_PLAYING');
+    expect(sim.state.round?.locks.p1).toBe('wrong');
+  });
+
+  it('buzz winner gone when the window closes → wrong', () => {
+    const sim = new Sim();
+    sim.startAndListen();
+    sim.buzz('p1');
+    sim.dispatch({ type: 'PLAYER_CONNECTION', playerId: 'p1', connected: false });
+    sim.advance(150);
+    expect(sim.state.round?.locks.p1).toBe('wrong');
+    expect(sim.state.phase).toBe('SNIPPET_PLAYING');
+  });
+
+  it('everybody able to buzz disconnects → reveal', () => {
+    const sim = new Sim({ players: 2 });
+    sim.startAndListen();
+    sim.dispatch({ type: 'PLAYER_CONNECTION', playerId: 'p1', connected: false });
+    expect(sim.state.phase).toBe('SNIPPET_PLAYING');
+    sim.dispatch({ type: 'PLAYER_CONNECTION', playerId: 'p2', connected: false });
+    expect(sim.state.phase).toBe('REVEAL');
+  });
+
+  it('kicked players disappear from the table', () => {
+    const sim = new Sim();
+    sim.startAndListen();
+    sim.dispatch({ type: 'PLAYER_REMOVE', playerId: 'p3' });
+    expect(sim.pub.players.map((p) => p.id)).toEqual(['p1', 'p2']);
+    sim.dispatch({ type: 'PLAYER_CONNECTION', playerId: 'p3', connected: true });
+    expect(sim.pub.players.map((p) => p.id)).toEqual(['p1', 'p2']);
+  });
+
+  it('reconnecting keeps the score', () => {
+    const sim = new Sim();
+    sim.startAndListen();
+    sim.win('p1');
+    sim.type('p1', sim.currentTrack.title);
+    sim.dispatch({ type: 'PLAYER_CONNECTION', playerId: 'p1', connected: false });
+    sim.dispatch({ type: 'PLAYER_CONNECTION', playerId: 'p1', connected: true });
+    expect(sim.pub.players.find((p) => p.id === 'p1')).toMatchObject({ score: 3, connected: true });
+  });
+});
+
+describe('host controls (CU-22)', () => {
+  it('pause freezes the answer timer and resume restores the remaining time', () => {
+    const sim = new Sim();
+    sim.startAndListen();
+    sim.win('p1');
+    sim.advance(5000);
+    sim.dispatch({ type: 'PAUSE' });
+    expect(sim.state.phase).toBe('PAUSED');
+    expect(sim.pub).toMatchObject({
+      pausedFrom: 'ANSWERING',
+      deadlineAt: null,
+      pausedRemainingMs: 10000,
+    });
+    expect(sim.timers.size).toBe(0);
+    sim.advance(60_000);
+    expect(sim.type('p1', 'x')).toContainEqual({
+      type: 'error',
+      code: 'WRONG_PHASE',
+      playerId: 'p1',
+    });
+    sim.dispatch({ type: 'RESUME' });
+    expect(sim.state.phase).toBe('ANSWERING');
+    expect(sim.pub.deadlineAt).toBe(sim.now + 10000);
+  });
+
+  it('pausing during the snippet stops audio and resume replays the level', () => {
+    const sim = new Sim();
+    sim.startAndListen();
+    sim.clearEffects();
+    sim.dispatch({ type: 'PAUSE' });
+    expect(sim.effects).toContainEqual({ type: 'stop', at: sim.now });
+    sim.buzz('p1');
+    expect(sim.state.phase).toBe('PAUSED');
+    sim.clearEffects();
+    sim.dispatch({ type: 'RESUME' });
+    expect(sim.state.phase).toBe('SNIPPET_PLAYING');
+    expect(sim.effects).toContainEqual(
+      expect.objectContaining({ type: 'play', level: 0, startAt: sim.now + 400 }),
+    );
+  });
+
+  it('pause/resume during the intro keeps waiting for audio', () => {
+    const sim = new Sim();
+    sim.dispatch({ type: 'START' });
+    sim.dispatch({ type: 'PAUSE' });
+    sim.dispatch({ type: 'AUDIO_LOADED', round: 1 });
+    expect(sim.state.phase).toBe('PAUSED');
+    sim.dispatch({ type: 'RESUME' });
+    sim.advance(2500);
+    expect(sim.state.phase).toBe('SNIPPET_PLAYING');
+  });
+
+  it('pause/resume is only valid in an active game', () => {
+    const sim = new Sim();
+    expect(sim.dispatch({ type: 'PAUSE' })).toContainEqual({ type: 'error', code: 'WRONG_PHASE' });
+    expect(sim.dispatch({ type: 'RESUME' })).toContainEqual({ type: 'error', code: 'WRONG_PHASE' });
+  });
+
+  it('skip reveals without points; next advances reveal → scoreboard → next round', () => {
+    const sim = new Sim();
+    sim.startAndListen();
+    sim.clearEffects();
+    sim.dispatch({ type: 'SKIP' });
+    expect(sim.effects).toContainEqual({ type: 'stop', at: sim.now });
+    expect(sim.pub.reveal).toMatchObject({ method: 'none', winnerId: null });
+    sim.dispatch({ type: 'NEXT' });
+    expect(sim.state.phase).toBe('SCOREBOARD');
+    sim.dispatch({ type: 'NEXT' });
+    expect(sim.state.phase).toBe('ROUND_INTRO');
+    expect(sim.pub.round).toBe(2);
+    expect(sim.dispatch({ type: 'NEXT' })).toContainEqual({ type: 'error', code: 'WRONG_PHASE' });
+    expect(new Sim().dispatch({ type: 'SKIP' })).toContainEqual({
+      type: 'error',
+      code: 'WRONG_PHASE',
+    });
+  });
+
+  it('ignores stale timers', () => {
+    const sim = new Sim();
+    sim.startAndListen();
+    const before = sim.state.phase;
+    sim.dispatch({ type: 'TIMER_FIRED', id: 'snippet_end', gen: -1 });
+    sim.dispatch({ type: 'TIMER_FIRED', id: 'vote', gen: 1 });
+    expect(sim.state.phase).toBe(before);
+  });
+});
+
+describe('game over and ranking (SPEC §3.3)', () => {
+  it('ends after the last round with standings and a game_over effect', () => {
+    const sim = new Sim({ settings: { songCount: 3 } });
+    sim.startAndListen();
+    for (let r = 1; r <= 3; r++) {
+      if (r > 1) {
+        sim.until('ROUND_INTRO');
+        sim.dispatch({ type: 'AUDIO_LOADED', round: r });
+        sim.until('SNIPPET_PLAYING');
+        sim.advance(500 + r * 100);
+      }
+      sim.win(r === 2 ? 'p2' : 'p1');
+      sim.type(r === 2 ? 'p2' : 'p1', sim.currentTrack.title);
+    }
+    sim.until('SCOREBOARD');
+    sim.until('GAME_OVER');
+    const over = sim.emitted('game:over')[0]!;
+    expect(over.scores.map((s) => [s.playerId, s.score, s.position])).toEqual([
+      ['p1', 6, 1],
+      ['p2', 3, 2],
+      ['p3', 0, 3],
+    ]);
+    expect(over.podium).toHaveLength(3);
+    const fx = sim.effects.find((e) => e.type === 'game_over') as Extract<
+      Effect,
+      { type: 'game_over' }
+    >;
+    expect(fx.rounds).toHaveLength(3);
+    expect(fx.players.find((p) => p.id === 'p1')?.stats.correctTyped).toBe(2);
+    expect(sim.timers.size).toBe(0);
+    expect(sim.pub.standings?.[0]?.playerId).toBe('p1');
+  });
+
+  it('ties are broken by the lower average reaction; full ties share the position', () => {
+    const sim = new Sim({ settings: { songCount: 3 }, players: 4 });
+    sim.startAndListen(); // reaction ≈ 100 ms
+    sim.win('p1');
+    sim.type('p1', sim.currentTrack.title);
+    sim.until('ROUND_INTRO');
+    sim.dispatch({ type: 'AUDIO_LOADED', round: 2 });
+    sim.until('SNIPPET_PLAYING');
+    sim.advance(900); // reaction ≈ 500 ms
+    sim.win('p2');
+    sim.type('p2', sim.currentTrack.title);
+    sim.until('ROUND_INTRO');
+    sim.dispatch({ type: 'SKIP' });
+    sim.until('GAME_OVER');
+    const standings = sim.pub.standings!;
+    expect(standings.map((s) => [s.playerId, s.position])).toEqual([
+      ['p1', 1],
+      ['p2', 2],
+      ['p3', 3],
+      ['p4', 3],
+    ]);
+    expect(standings[0]!.avgReactionMs).toBe(100);
+    expect(standings[2]!.avgReactionMs).toBeNull();
+  });
+});
+
+describe('purity', () => {
+  it('never mutates the input state', () => {
+    const state = createEngine({ settings: parseSettings({ songCount: 3 }), tracks: TRACKS });
+    const frozen = structuredClone(state);
+    const ctx = { now: 1000, rng: () => 0.3 };
+    const a = reduce(
+      state,
+      {
+        type: 'PLAYER_JOIN',
+        player: { id: 'a', name: 'A', avatar: { emoji: 'x', color: '#000000' } },
+      },
+      ctx,
+    );
+    expect(state).toEqual(frozen);
+    const b = reduce(
+      a.state,
+      {
+        type: 'PLAYER_JOIN',
+        player: { id: 'b', name: 'B', avatar: { emoji: 'x', color: '#000000' } },
+      },
+      ctx,
+    );
+    const before = structuredClone(b.state);
+    reduce(b.state, { type: 'START' }, ctx);
+    expect(b.state).toEqual(before);
+    expect(toPublicState(b.state, 1000).phase).toBe('LOBBY');
+  });
+});

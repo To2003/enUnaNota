@@ -13,5 +13,9 @@ export function ServerStatus() {
       socket.close();
     };
   }, []);
-  return <p>{status === 'ok' ? 'conectado al server ✅' : 'Despertando el server, bancá unos segundos…'}</p>;
+  return (
+    <p>
+      {status === 'ok' ? 'conectado al server ✅' : 'Despertando el server, bancá unos segundos…'}
+    </p>
+  );
 }

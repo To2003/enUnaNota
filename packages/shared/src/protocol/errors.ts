@@ -1,0 +1,27 @@
+/** Stable error codes sent in the `error` event. Messages follow the copy-rioplatense skill. */
+export const ERROR_MESSAGES = {
+  BAD_PAYLOAD: 'Algo mandaste mal, recargá',
+  ROOM_NOT_FOUND: 'No encontramos esa sala, fijate el código',
+  ROOM_FULL: 'La sala está llena (máximo 12)',
+  GAME_IN_PROGRESS: 'La partida ya arrancó, esperá a la próxima',
+  NOT_IN_ROOM: 'No estás en ninguna sala',
+  NOT_HOST: 'Eso lo puede hacer solo quien armó la partida',
+  WRONG_PHASE: 'Ahora no se puede hacer eso',
+  NOT_ENOUGH_PLAYERS: 'Hacen falta al menos 2 jugadores para arrancar',
+  NO_TRACKS: 'No hay canciones para jugar, sumá algunas',
+  NO_SCREEN: 'Falta la Pantalla: abrila en la compu o la tele',
+  NOT_YOUR_TURN: 'No te toca responder',
+  NOT_ELIGIBLE: 'En esta no votás vos',
+  TYPING_DISABLED: 'En esta partida no se escribe, tarareala',
+  HUMMING_DISABLED: 'En esta partida no vale tararear',
+  RATE_LIMITED: 'Pará un poco, che',
+  BAD_NAME: 'Che, elegí otro apodo',
+  RESOLVE_FAILED: 'No pudimos buscar esas canciones, probá de nuevo',
+  SERVER_RESTARTED: 'Se reinició el server, armá otra partida',
+} as const;
+
+export type ErrorCode = keyof typeof ERROR_MESSAGES;
+
+export function errorPayload(code: ErrorCode): { code: ErrorCode; message: string } {
+  return { code, message: ERROR_MESSAGES[code] };
+}

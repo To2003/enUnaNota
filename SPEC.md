@@ -336,6 +336,7 @@ PAUSED: cualquier fase ↔ PAUSED (solo host; congela timers guardando el remane
 - Si todos los conectados no bloqueados = 0 → salta directo a REVEAL sin ganador.
 - **Voto por respuesta dudosa:** para poder juzgar, se muestra lo escrito **y la respuesta real**. Por eso, si se rechaza, la canción "se quemó": va a REVEAL **sin puntos** (no vuelve a SNIPPET_PLAYING). El rechazo de un **tarareo** sí vuelve a SNIPPET_PLAYING, porque la respuesta no se mostró.
 - `ROUND_INTRO` (2.5 s): "Canción 4 de 10", precarga de audio en dispositivos que reproducen.
+- Casos borde resueltos (toques tempranos, votación sin votantes, pausa, expulsados, etc.): ver ADR-009.
 - El motor emite efectos tipo: `{type:'schedule', id:'extend', inMs:5000}`, `{type:'cancel', id:'answer'}`, `{type:'broadcast', event, payload}`, `{type:'play', level, startAtServerMs}`, `{type:'persist'}`.
 
 ### 7.1 Estado público vs privado
@@ -421,6 +422,7 @@ PAUSED: cualquier fase ↔ PAUSED (solo host; congela timers guardando el remane
 - Respuesta de ≤ 3 caracteres → siempre `< 0.60`.
 - Si el jugador escribe **título + artista** ("despacito luis fonsi") → probar también quitando tokens que coincidan con el artista normalizado.
 - Umbrales: **≥ 0.85 correcta**, **0.60–0.85 dudosa → voto**, **< 0.60 incorrecta**.
+- Ajustes de ADR-008: Jaro-Winkler **por tokens** (no sobre el string entero), **cobertura mínima** del 70 % del título para poder ser "correcta" (si no, tope 0.84 → voto), y respuestas ≤ 3 caracteres válidas solo si coinciden exacto.
 - Tests de tabla obligatorios con ≥ 40 casos reales en español (acentos, "Tusa" vs "tusa remix", "La Bachata" vs "bachata", typos de celu).
 
 ---
@@ -616,6 +618,8 @@ Trabajar **un hito a la vez**. Al cerrar cada uno: tests verdes, deploy de previ
 | ADR-005 | **Web Audio API** | `<audio>` HTML | Corte exacto de 1 s y start programado para sync |
 | ADR-006 | **Auth anónima** de Supabase para invitados | Perfiles locales sin auth | Permite vincular cuenta después sin perder stats y usar RLS desde el día 1 |
 | ADR-007 | App **no graba** el tarareo, lo valida el grupo | Reconocimiento de audio | Fiel al juego original, cero complejidad y cero privacidad comprometida |
+| ADR-008 | Matching: JW por tokens + cobertura mínima | `max(JW, tokenSetRatio)` puro | Aprobaba títulos parciales y parecidos-pero-distintos (`docs/adr/008-matching-adjustments.md`) |
+| ADR-009 | Aclaraciones del motor | — | Huecos del SPEC decididos en M1–M4 (`docs/adr/009-engine-clarifications.md`) |
 
 ## 19. Preguntas abiertas / fuera de alcance
 - Nombre final y dominio.
