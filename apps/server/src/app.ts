@@ -5,15 +5,22 @@ import { APP_NAME } from '@lasaco/shared';
 import type { ServerConfig } from './config';
 import { createMusic, type MusicService } from './music';
 import { registerMusicRoutes } from './http/music-routes';
+import { RoomManager } from './rooms/RoomManager';
+import { registerGameHandlers } from './rooms/handlers';
+import type { ClientToServerEvents, EngineConfig, ServerToClientEvents } from '@lasaco/shared';
 
 export interface LaSacoServer {
   inject: ReturnType<typeof Fastify>['inject'];
+  rooms: RoomManager;
   listen(port?: number): Promise<number>;
   close(): Promise<void>;
 }
 
 export interface ServerDeps {
   music?: MusicService;
+  engineConfig?: Partial<EngineConfig>;
+  probeIntervalMs?: number;
+  requireScreen?: boolean;
 }
 
 export async function buildServer(
@@ -36,22 +43,28 @@ export async function buildServer(
     uptimeS: Math.round(process.uptime()),
   }));
 
-  const io = new IOServer(app.server, { cors: { origin: config.allowedOrigins } });
+  const io = new IOServer<ClientToServerEvents, ServerToClientEvents>(app.server, {
+    cors: { origin: config.allowedOrigins },
+    pingInterval: 10_000,
+    pingTimeout: 8_000,
+  });
   const game = io.of('/game');
-  game.on('connection', (socket) => {
-    socket.on('hello', (ack: unknown) => {
-      if (typeof ack === 'function') ack({ ok: true, serverNow: Date.now() });
-    });
+  const rooms = new RoomManager(game, music.tokens, app.log, deps.engineConfig);
+  registerGameHandlers(game, rooms, music, app.log, {
+    probeIntervalMs: deps.probeIntervalMs ?? 2000,
+    requireScreen: deps.requireScreen ?? true,
   });
 
   return {
     inject: app.inject.bind(app),
+    rooms,
     async listen(port = config.port) {
       await app.listen({ port, host: config.host });
       const addr = app.server.address();
       return typeof addr === 'object' && addr ? addr.port : port;
     },
     async close() {
+      rooms.close();
       io.close();
       await app.close();
     },

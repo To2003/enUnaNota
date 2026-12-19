@@ -450,6 +450,9 @@ Namespace `/game`. Todos los payloads definidos en `packages/shared/protocol` co
 | `answer:typed` | `{ text }` (1–80 chars) | ANSWERING (solo ganador) | |
 | `answer:hum` | `{}` | ANSWERING (solo ganador) | |
 | `vote:cast` | `{ value: 'yes'\|'no' }` | VOTING (elegibles) | Cambiable hasta cerrar |
+| `room:add_tracks` | `{ deezerIds }` | LOBBY (jugadores) | M4: cada jugador suma sus temas; quedan a su nombre (`ownSongsLocked`). Máx. 50 por jugador |
+
+`room:create` acepta además `source: {type:'tracks', deezerIds}` (lo usa la partida rápida después de confirmar los "¿Es esta?" en `/resolve`). `room:join` lleva `playerToken?` y `hostToken?` en el payload (en vez del handshake).
 
 ### 11.2 Server → Cliente
 
@@ -470,6 +473,9 @@ Namespace `/game`. Todos los payloads definidos en `packages/shared/protocol` co
 | `round:reveal` | `{ track: {title, artist, cover, deezerUrl}, addedBy?, winnerId?, method, pointsAwarded, scores }` |
 | `game:over` | `{ podium, scores, matchId? }` |
 | `error` | `{ code, message }` (mensajes en rioplatense) |
+| `time:probe` | `{ ts }` con ack: el server mide el RTT de cada socket para la compensación del pulsador (ADR-009) |
+
+`room:snapshot` se manda después de **cada** cambio de estado (ADR-009). `snippet:play` lleva también `round` y `offsetMs`; `level: null` es la reproducción del reveal.
 
 ### 11.3 Reconexión
 - `playerToken` (opaco, en `sessionStorage`) → al reconectar `room:join` con el mismo token recupera el lugar.
@@ -484,8 +490,9 @@ Namespace `/game`. Todos los payloads definidos en `packages/shared/protocol` co
 | Método | Ruta | Uso |
 |---|---|---|
 | GET | `/health` | Healthcheck + para el ping que evita que Render se duerma |
-| POST | `/resolve` | `{ input: string }` (link, lista o búsqueda) → `{ items: ResolvedItem[] }` con `status: 'ok'\|'ambiguous'\|'no_preview'\|'invalid'`. Requiere accessToken. Rate limit 30/min por usuario |
+| POST | `/resolve` | `{ input: string }` (link, lista o búsqueda) → `{ items: ResolvedItem[] }` con `status: 'ok'\|'ambiguous'\|'no_preview'\|'invalid'\|'not_found'` (y `reason` en `invalid`). Requiere accessToken. Rate limit 30/min por usuario |
 | POST | `/resolve/confirm` | `{ deezerId, spotifyId?, groupId? }` → upsert en `tracks` (+ `group_tracks`) con service role |
+| POST | `/resolve/preview` | `{ deezerId }` → `{ audioUrl }` con token de un uso, para "▶ escuchar" al cargar canciones (quien la carga ya sabe cuál es) |
 | GET | `/audio/:token` | Stream del preview (§8.2) |
 | GET | `/packs` | Packs rápidos (lista estática de playlists de Deezer en config) |
 

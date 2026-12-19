@@ -15,6 +15,8 @@ export const ERROR_MESSAGES = {
   TYPING_DISABLED: 'En esta partida no se escribe, tarareala',
   HUMMING_DISABLED: 'En esta partida no vale tararear',
   RATE_LIMITED: 'Pará un poco, che',
+  KICKED: 'Te sacaron de esta partida',
+  REPLACED: 'Abriste la partida en otra pestaña',
   BAD_NAME: 'Che, elegí otro apodo',
   RESOLVE_FAILED: 'No pudimos buscar esas canciones, probá de nuevo',
   SERVER_RESTARTED: 'Se reinició el server, armá otra partida',
