@@ -65,3 +65,12 @@ export function classifyAnswer(
         : 'wrong';
   return { verdict, score };
 }
+
+/** Symmetric title/artist similarity used by the music resolver (no answer caps). */
+export function titleSimilarity(a: string, b: string): number {
+  const na = normalizeTitle(a);
+  const nb = normalizeTitle(b);
+  if (!na || !nb) return 0;
+  if (na === nb) return 1;
+  return Math.max(tokenJaroWinkler(na, nb), tokenJaroWinkler(nb, na), tokenSetRatio(na, nb));
+}

@@ -1,0 +1,8 @@
+{
+  "data": [
+    { "id": 1001, "readable": true, "title": "Despacito (Featuring Daddy Yankee)", "title_short": "Despacito", "duration": 229, "preview": "https://cdnt-preview.dzcdn.net/a.mp3", "link": "https://www.deezer.com/track/1001", "artist": { "name": "Luis Fonsi" }, "album": { "title": "VIDA" } },
+    { "id": 2001, "readable": true, "title": "Tusa", "title_short": "Tusa", "duration": 200, "preview": "", "link": "https://www.deezer.com/track/2001", "artist": { "name": "KAROL G" }, "album": { "title": "Tusa" } },
+    { "id": 4001, "readable": true, "title": "La Bachata", "title_short": "La Bachata", "duration": 162, "preview": "https://cdnt-preview.dzcdn.net/b.mp3", "link": "https://www.deezer.com/track/4001", "artist": { "name": "Manuel Turizo" }, "album": { "title": "La Bachata" } }
+  ],
+  "total": 3
+}

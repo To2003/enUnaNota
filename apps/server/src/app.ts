@@ -3,15 +3,32 @@ import cors from '@fastify/cors';
 import { Server as IOServer } from 'socket.io';
 import { APP_NAME } from '@lasaco/shared';
 import type { ServerConfig } from './config';
+import { createMusic, type MusicService } from './music';
+import { registerMusicRoutes } from './http/music-routes';
 
 export interface LaSacoServer {
+  inject: ReturnType<typeof Fastify>['inject'];
   listen(port?: number): Promise<number>;
   close(): Promise<void>;
 }
 
-export async function buildServer(config: ServerConfig): Promise<LaSacoServer> {
-  const app = Fastify({ logger: { level: config.logLevel } });
+export interface ServerDeps {
+  music?: MusicService;
+}
+
+export async function buildServer(
+  config: ServerConfig,
+  deps: ServerDeps = {},
+): Promise<LaSacoServer> {
+  const app = Fastify({
+    logger: { level: config.logLevel },
+    trustProxy: true,
+    bodyLimit: 256 * 1024,
+  });
+  const music = deps.music ?? createMusic(config);
   await app.register(cors, { origin: config.allowedOrigins });
+
+  registerMusicRoutes(app, music);
 
   app.get('/health', async () => ({
     ok: true,
@@ -28,6 +45,7 @@ export async function buildServer(config: ServerConfig): Promise<LaSacoServer> {
   });
 
   return {
+    inject: app.inject.bind(app),
     async listen(port = config.port) {
       await app.listen({ port, host: config.host });
       const addr = app.server.address();
