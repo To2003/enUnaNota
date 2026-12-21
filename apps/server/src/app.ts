@@ -49,7 +49,9 @@ export async function buildServer(
     pingTimeout: 8_000,
   });
   const game = io.of('/game');
-  const rooms = new RoomManager(game, music.tokens, app.log, deps.engineConfig);
+  const rooms = new RoomManager(game, music.tokens, app.log, deps.engineConfig, config.roomSecret);
+  if (!config.roomSecretFromEnv && process.env.NODE_ENV === 'production')
+    app.log.warn('ROOM_SECRET is not set: hosts cannot rebuild their rooms after a restart');
   registerGameHandlers(game, rooms, music, app.log, {
     probeIntervalMs: deps.probeIntervalMs ?? 2000,
     requireScreen: deps.requireScreen ?? true,

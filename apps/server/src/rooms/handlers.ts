@@ -114,8 +114,20 @@ export function registerGameHandlers(
       ack?.({ t0, ts: Date.now() });
     });
 
-    on('room:create', async ({ settings, source }, ack) => {
+    on('room:create', async ({ settings, source, restore }, ack) => {
       if (!createLimit.take(ip)) return ack?.(ackError('RATE_LIMITED'));
+      // ADR-012: only whoever holds the code's host token may take that code back.
+      const sameCode =
+        restore && rooms.isHostToken(restore.code, restore.hostToken) ? restore.code : undefined;
+      const alive = sameCode ? rooms.get(sameCode) : undefined;
+      if (alive) {
+        return ack?.({
+          ok: true,
+          code: alive.code,
+          hostToken: alive.hostToken,
+          trackCount: alive.state.pool.length,
+        });
+      }
       const parsedSettings = matchSettingsSchema.safeParse(settings ?? {});
       if (!parsedSettings.success) return ack?.(ackError('BAD_PAYLOAD'));
       let ids: number[];
@@ -127,7 +139,7 @@ export function registerGameHandlers(
       }
       const tracks = await music.resolver.getEngineTracks(ids);
       if (!tracks.length) return ack?.(ackError('NO_TRACKS'));
-      const created = rooms.create(parsedSettings.data, tracks);
+      const created = rooms.create(parsedSettings.data, tracks, sameCode);
       if (!created) return ack?.(ackError('RATE_LIMITED'));
       ack?.({
         ok: true,
@@ -141,7 +153,7 @@ export function registerGameHandlers(
       const target = rooms.get(p.code);
       if (!target) return ack?.(ackError('ROOM_NOT_FOUND'));
       if (room && member) room.removeMember(socket.id);
-      const isHost = p.hostToken === target.hostToken;
+      const isHost = !!p.hostToken && rooms.isHostToken(target.code, p.hostToken);
 
       if (p.role === 'screen') {
         member = target.addMember(socket, 'screen', null, isHost);

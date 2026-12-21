@@ -49,6 +49,8 @@ export const clientSchemas = {
   'room:create': z.object({
     settings: z.unknown().optional(),
     source: roomSourceSchema,
+    /** Rebuild a room lost in a server restart under the same code (ADR-012). */
+    restore: z.object({ code: roomCodeSchema, hostToken: tokenSchema }).optional(),
   }),
   'room:join': z.object({
     code: roomCodeSchema,

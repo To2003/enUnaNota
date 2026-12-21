@@ -7,13 +7,14 @@ import { useScreenAudio } from '@/lib/audio/useScreenAudio';
 import { useGame } from '@/lib/game/store';
 import { errorIsFatal, useRoom } from '@/lib/game/useRoom';
 import { AudioUnlock } from '@/components/game/AudioUnlock';
+import { RoomLost } from '@/components/game/RoomLost';
 import { ScreenView } from '@/components/game/ScreenView';
 import { ServerStatus } from '@/components/ui/ServerStatus';
 
 export default function ScreenPage() {
   const params = useParams<{ code: string }>();
   const code = (params.code ?? '').toUpperCase();
-  const { actions } = useRoom(code, 'screen');
+  const { actions, retryNow } = useRoom(code, 'screen');
   const status = useGame((s) => s.status);
   const error = useGame((s) => s.error);
   const connected = useGame((s) => s.connected);
@@ -25,6 +26,8 @@ export default function ScreenPage() {
   useEffect(() => {
     if (unlocked && status === 'joined') audioReady(true);
   }, [unlocked, status, audioReady]);
+
+  if (status === 'lost') return <RoomLost code={code} role="screen" onRebuilt={retryNow} big />;
 
   if (status === 'error' && errorIsFatal(error?.code)) {
     return (

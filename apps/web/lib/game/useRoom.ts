@@ -36,6 +36,13 @@ export function useRoom(code: string, role: 'player' | 'screen') {
         return false;
       }
       if (!ack.ok) {
+        // We were in this room and it is gone: the server restarted. Wait for the host to
+        // rebuild it under the same code (ADR-012) instead of giving up.
+        if (ack.code === 'ROOM_NOT_FOUND' && wasHere(code, role, joined.current)) {
+          joined.current = rejoinRequest(role, joined.current);
+          useGame.setState({ status: 'lost', error: null, snapshot: null });
+          return false;
+        }
         if (ack.code === 'BAD_NAME' || ack.code === 'KICKED') storage.clearPlayerToken(code);
         // A token-only rejoin that the server no longer knows: just show the join form.
         if (ack.code === 'BAD_NAME' && !req.displayName) {
@@ -90,7 +97,12 @@ export function useRoom(code: string, role: 'player' | 'screen') {
       }
     });
     if (socket.connected) onConnect();
+    // While the room is lost, knock again every few seconds.
+    const retry = setInterval(() => {
+      if (useGame.getState().status === 'lost' && socket.connected) void join(joined.current ?? {});
+    }, LOST_RETRY_MS);
     return () => {
+      clearInterval(retry);
       socket.off('connect', onConnect);
       socket.off('disconnect', onDisconnect);
       for (const e of [
@@ -135,7 +147,25 @@ export function useRoom(code: string, role: 'player' | 'screen') {
     [],
   );
 
-  return { join, actions };
+  /** Try the lost room again right away (after the host rebuilt it). */
+  const retryNow = useCallback(() => void join(joined.current ?? {}), [join]);
+
+  return { join, actions, retryNow };
+}
+
+const LOST_RETRY_MS = 3000;
+
+function wasHere(code: string, role: 'player' | 'screen', joined: JoinRequest | null) {
+  return (
+    !!joined || !!storage.hostToken(code) || (role === 'player' && !!storage.playerToken(code))
+  );
+}
+
+/** A rebuilt room does not know our old token: come back by name (ADR-010/012). */
+function rejoinRequest(role: 'player' | 'screen', joined: JoinRequest | null): JoinRequest {
+  if (role === 'screen' || joined?.displayName) return joined ?? {};
+  const profile = storage.profile();
+  return profile ? { displayName: profile.name, avatar: profile.avatar } : (joined ?? {});
 }
 
 export function errorIsFatal(code: ErrorCode | 'UNKNOWN' | undefined) {

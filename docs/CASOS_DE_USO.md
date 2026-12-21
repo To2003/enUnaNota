@@ -160,6 +160,7 @@
 
 ### CU-23 — Reconectarse
 - **Flujo:** si el socket se corta, el cliente reintenta con `roomCode + playerToken` (guardado en `localStorage`). Si perdió el token (otro navegador, borró datos), entra con el **mismo apodo** y recupera el lugar mientras ese jugador figure desconectado (ADR-010). El server lo reengancha a su lugar con su puntaje y le manda un `room:snapshot` con la fase actual. Si pasaron > 2 min se lo marca ausente (no cuenta para votos).
+- **Alternativo (reinicio del server):** la sala ya no existe → el host ve "Rearmar la sala con los mismos N temas" y la recrea con el mismo código; los demás quedan esperando y vuelven a entrar solos con su apodo. Se pierde la partida en curso, no la sala ni la ensalada (ADR-012).
 
 ### CU-24 — Terminar partida y guardar
 - **Flujo:** tras la última canción → podio animado → el server (con service role) inserta `matches`, `match_players`, `match_rounds` en una transacción (RPC) y actualiza `group_tracks.times_played`. Si falla, reintenta 3 veces y guarda en cola local del server.

@@ -1,5 +1,10 @@
 'use client';
-import type { Avatar } from '@lasaco/shared';
+import type { Avatar, MatchSettingsInput } from '@lasaco/shared';
+
+export interface RoomRecipe {
+  deezerIds: number[];
+  settings: MatchSettingsInput;
+}
 
 const ss = () => (typeof window === 'undefined' ? null : window.sessionStorage);
 const ls = () => (typeof window === 'undefined' ? null : window.localStorage);
@@ -21,6 +26,17 @@ export const storage = {
     // The host may open the Screen in another tab: keep it for this browser.
     ls()?.setItem(`lasaco:host:${code}`, token);
   },
+  /** What the room was created with, to rebuild it after a server restart (ADR-012). */
+  recipe: (code: string): RoomRecipe | null => {
+    try {
+      const raw = ls()?.getItem(`lasaco:recipe:${code}`);
+      return raw ? (JSON.parse(raw) as RoomRecipe) : null;
+    } catch {
+      return null;
+    }
+  },
+  setRecipe: (code: string, recipe: RoomRecipe) =>
+    ls()?.setItem(`lasaco:recipe:${code}`, JSON.stringify(recipe)),
   profile: (): { name: string; avatar: Avatar } | null => {
     try {
       const raw = ls()?.getItem('lasaco:profile');

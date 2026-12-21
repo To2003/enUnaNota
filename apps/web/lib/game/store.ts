@@ -14,7 +14,8 @@ export interface GameState {
   playerId: string | null;
   isHost: boolean;
   snapshot: PublicRoomState | null;
-  status: 'idle' | 'joining' | 'joined' | 'reconnecting' | 'error';
+  /** lost: the room is gone (server restart); we keep retrying until the host rebuilds it. */
+  status: 'idle' | 'joining' | 'joined' | 'reconnecting' | 'lost' | 'error';
   error: { code: ErrorCode | 'UNKNOWN'; message: string } | null;
   moment: (Moment & { id: number }) | null;
   myVote: 'yes' | 'no' | null;
