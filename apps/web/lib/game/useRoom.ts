@@ -132,7 +132,7 @@ export function useRoom(code: string, role: 'player' | 'screen') {
       audioReady: (unlocked: boolean) => getSocket().socket.emit('audio:ready', { unlocked }),
       audioLoaded: (round: number) => getSocket().socket.emit('audio:loaded', { round }),
       addTracks: (deezerIds: number[]) =>
-        getSocket().socket.timeout(15000).emitWithAck('room:add_tracks', { deezerIds }),
+        getSocket().socket.timeout(30000).emitWithAck('room:add_tracks', { deezerIds }),
       host: {
         start: (skipPlayed = false) =>
           getSocket().socket.timeout(5000).emitWithAck('host:start', { skipPlayed }),

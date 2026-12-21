@@ -87,13 +87,13 @@
 - **Alternativos:**
   - 4a. Confianza < 0.85 → muestra **"¿Es esta?"** con hasta 3 candidatos; el usuario elige o cancela.
   - 4b. El track no tiene preview en Deezer → "Esta no la podemos hacer sonar 😕" y no se agrega.
-  - 1a. Pega un link de **playlist de Spotify** → explica: "Spotify no nos deja leer playlists. En la app de compu: abrí la playlist, Ctrl+A, Ctrl+C y pegá acá" (deriva a CU-09).
+  - 1a. Pega un link de **playlist o álbum de Spotify** → se importa entero (deriva a CU-09, ADR-013). Si no se puede leer (privada, Spotify cambió la página) → "No pudimos leer esa playlist. Fijate que sea pública; si sigue fallando, en la app de compu: Ctrl+A, Ctrl+C y pegá acá".
   - 5a. Ya estaba en el pool → "Ya está en la ensalada (la subió Juan)".
 - **Post:** canción jugable en el pool.
 
 ### CU-09 — Importar canciones en lote
 - **Flujo principal:**
-  1. Pega un texto con muchos links (uno por línea) **o** un link de playlist de Deezer.
+  1. Pega un texto con muchos links (uno por línea) **o** un link de playlist de Deezer, o de playlist/álbum de Spotify (ADR-013).
   2. El sistema los encola y resuelve de a tandas respetando el rate limit de Deezer (50 req / 5 s).
   3. Muestra progreso ("23/40") y un resumen: agregadas / dudosas / sin preview / repetidas.
   4. Las dudosas quedan en una bandeja "Revisar" para confirmar con CU-08 4a.

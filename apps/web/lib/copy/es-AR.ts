@@ -17,11 +17,12 @@ export const copy = {
   resolver: {
     label: 'Canciones',
     placeholder:
-      'Pegá links de Spotify o Deezer, uno por línea.\nTambién vale una playlist de Deezer o escribir "título artista".',
+      'Pegá links de Spotify o Deezer, uno por línea.\nTambién vale una playlist o un álbum entero, o escribir "título artista".',
     submit: 'Buscar canciones',
     working: 'Buscando…',
     spotifyPlaylist:
-      'Spotify no nos deja leer playlists. En la app de compu: abrí la playlist, Ctrl+A, Ctrl+C y pegá acá.',
+      'No pudimos leer esa playlist. Fijate que sea pública; si sigue fallando, en la app de compu: Ctrl+A, Ctrl+C y pegá acá.',
+    spotifyArtist: 'Los links de artista no van: pegá una playlist, un álbum o los temas.',
     unsupported: 'No pudimos leer ese link, ¿es de Spotify o Deezer?',
     fetchFailed: 'No pudimos buscar esta, probá de nuevo en un rato.',
     tooMany: 'Máximo 200 canciones por vez.',

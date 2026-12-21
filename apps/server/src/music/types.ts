@@ -32,8 +32,22 @@ export interface SpotifyMeta {
   durationS: number | null;
 }
 
+export type SpotifyCollectionType = 'playlist' | 'album';
+
+export interface SpotifyCollectionTrack {
+  id: string;
+  title: string;
+  artist: string | null;
+  durationS: number | null;
+}
+
 export interface SpotifyApi {
   getTrackMeta(id: string): Promise<SpotifyMeta | null>;
+  /** Public playlist / album tracks from the embed player page (ADR-013). null = unreadable. */
+  getCollectionTracks(
+    type: SpotifyCollectionType,
+    id: string,
+  ): Promise<SpotifyCollectionTrack[] | null>;
 }
 
 export type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;

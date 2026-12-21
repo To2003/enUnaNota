@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseInput } from '../src/music/parse';
-import { parseSpotifyPage, SpotifyMetaClient } from '../src/music/spotify';
+import { parseSpotifyEmbed, parseSpotifyPage, SpotifyMetaClient } from '../src/music/spotify';
 import { DeezerClient } from '../src/music/deezer';
 import {
   AUTO_ACCEPT_CONFIDENCE,
@@ -32,6 +32,9 @@ describe('parseInput (SPEC §8.1)', () => {
     [`spotify:track:${DESPACITO}`, 'spotify_track'],
     ['https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M', 'spotify_collection'],
     ['https://open.spotify.com/album/5C0YLr4OoRGFDaqWMlgJ4l', 'spotify_collection'],
+    ['https://open.spotify.com/intl-es/playlist/3z0zQdiFbPdiZ1I7xRpqPx?si=f', 'spotify_collection'],
+    ['spotify:playlist:3z0zQdiFbPdiZ1I7xRpqPx', 'spotify_collection'],
+    ['https://open.spotify.com/artist/4q3ewBCX7sLwd24euuV69X', 'spotify_collection'],
     ['https://www.deezer.com/track/3135556', 'deezer_track'],
     ['https://www.deezer.com/es/track/3135556', 'deezer_track'],
     ['https://www.deezer.com/en/playlist/908622995', 'deezer_playlist'],
@@ -47,6 +50,13 @@ describe('parseInput (SPEC §8.1)', () => {
       id: DESPACITO,
     });
     expect(parseInput('https://www.deezer.com/es/track/3135556')[0]).toMatchObject({ id: 3135556 });
+    expect(
+      parseInput('https://open.spotify.com/playlist/3z0zQdiFbPdiZ1I7xRpqPx?si=fOyxE96mQ4yuC9')[0],
+    ).toMatchObject({ collection: 'playlist', id: '3z0zQdiFbPdiZ1I7xRpqPx' });
+    expect(parseInput('spotify:album:3RQQmkQEvNCY4prGKE6oc5')[0]).toMatchObject({
+      collection: 'album',
+      id: '3RQQmkQEvNCY4prGKE6oc5',
+    });
   });
 
   it('handles multi-line pastes (Spotify desktop Ctrl+A/Ctrl+C), blank lines and duplicates', () => {
@@ -97,6 +107,32 @@ describe('Spotify metadata without the Web API (ADR-002)', () => {
       title: 'Tusa',
       artist: 'KAROL G, Nicki Minaj',
     });
+  });
+  it('reads the whole playlist / album from a REAL embed page (ADR-013, recorded 2026-12-21)', () => {
+    const playlist = parseSpotifyEmbed(
+      fixture('live/spotify-embed-playlist-3z0zQdiFbPdiZ1I7xRpqPx.html'),
+    );
+    expect(playlist).toHaveLength(93);
+    expect(playlist?.[0]).toEqual({
+      id: '4BxzNZpcm1j3JczZzGNe2k',
+      title: 'Bandoleros',
+      artist: 'Don Omar, Tego Calderón',
+      durationS: 305,
+    });
+    const album = parseSpotifyEmbed(
+      fixture('live/spotify-embed-album-3RQQmkQEvNCY4prGKE6oc5.html'),
+    );
+    expect(album).toHaveLength(23);
+    expect(album?.[0]).toMatchObject({ title: 'Moscow Mule', artist: 'Bad Bunny' });
+  });
+  it('gives up (null) when the embed page changes shape', () => {
+    expect(parseSpotifyEmbed('<html>nada</html>')).toBeNull();
+    expect(
+      parseSpotifyEmbed('<script id="__NEXT_DATA__" type="application/json">{"props":{}}</script>'),
+    ).toBeNull();
+    expect(
+      parseSpotifyEmbed('<script id="__NEXT_DATA__" type="application/json">{oops</script>'),
+    ).toBeNull();
   });
   it('auto-accepts the right track from a REAL Deezer search response', () => {
     const real = JSON.parse(fixture('live/deezer-search-1.json')) as { data: DeezerTrack[] };
@@ -199,16 +235,16 @@ describe('MusicResolver', () => {
         'https://link.deezer.com/s/abc',
       ].join('\n'),
     );
-    expect(items.map((i) => i.status)).toEqual([
-      'ok',
-      'no_preview',
-      'not_found',
-      'ok',
-      'no_preview',
-      'ok',
-      'ok',
+    // Despacito (1001) is also in the playlist and behind the short link: it counts once.
+    expect(items.map((i) => [i.status, i.track?.deezerId ?? null])).toEqual([
+      ['ok', 1001],
+      ['no_preview', 2001],
+      ['not_found', null],
+      ['no_preview', 2001],
+      ['ok', 4001],
     ]);
-    expect(items.at(-1)).toMatchObject({
+    const [short] = await resolver.resolve('https://link.deezer.com/s/abc');
+    expect(short).toMatchObject({
       input: 'https://link.deezer.com/s/abc',
       track: { deezerId: 1001 },
     });
@@ -232,6 +268,56 @@ describe('MusicResolver', () => {
       status: 'ok',
       track: { title: 'The Man', artist: 'The Killers' },
     });
+  });
+
+  it('expands a Spotify album / playlist link into its songs (ADR-013)', async () => {
+    const moscowMule = {
+      id: 77,
+      title: 'Moscow Mule',
+      duration: 246,
+      preview: 'https://cdnt-preview.dzcdn.net/x.mp3',
+      artist: { name: 'Bad Bunny' },
+    };
+    const f = fakeFetch([
+      [
+        /embed\/album\/3RQQmkQEvNCY4prGKE6oc5/,
+        html('live/spotify-embed-album-3RQQmkQEvNCY4prGKE6oc5.html'),
+      ],
+      [/api\.deezer\.com\/search.*Moscow Mule/, () => Response.json({ data: [moscowMule] })],
+      [/api\.deezer\.com\/search.*Me Porto Bonito/, () => Promise.reject(new Error('boom'))],
+      [/api\.deezer\.com\/search/, json('deezer/search-empty.json')],
+    ]);
+    const resolver = new MusicResolver(
+      new DeezerClient(f, { retryDelayMs: 1 }),
+      new SpotifyMetaClient(f),
+    );
+    const items = await resolver.resolve(
+      'https://open.spotify.com/album/3RQQmkQEvNCY4prGKE6oc5?si=abc\nhttps://open.spotify.com/artist/4q3ewBCX7sLwd24euuV69X',
+    );
+    expect(items).toHaveLength(24);
+    expect(items[0]).toMatchObject({
+      input: 'https://open.spotify.com/track/6Xom58OOXk2SoU711L2IXO',
+      source: 'spotify_playlist',
+      status: 'ok',
+      track: { deezerId: 77 },
+      hint: { title: 'Moscow Mule', artist: 'Bad Bunny' },
+    });
+    // One song failing does not take the whole album down.
+    const failed = items.find((i) => i.hint?.title === 'Me Porto Bonito');
+    expect(failed).toMatchObject({ status: 'invalid', reason: 'fetch_failed' });
+    expect(items.filter((i) => i.status === 'not_found')).toHaveLength(21);
+    expect(items[23]).toMatchObject({ status: 'invalid', reason: 'spotify_artist' });
+    // No per-track Spotify request: the embed page already had titles and artists.
+    expect(f.calls.filter((u) => u.includes('open.spotify.com'))).toHaveLength(1);
+  });
+
+  it('counts the same Deezer song once even when two links reach it', async () => {
+    const { resolver } = makeResolver();
+    const items = await resolver.resolve(
+      `https://open.spotify.com/track/${DESPACITO}\nhttps://www.deezer.com/track/1001`,
+    );
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ status: 'ok', track: { deezerId: 1001 } });
   });
 
   it('Spotify playlists, unknown links, failures and searches', async () => {

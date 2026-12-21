@@ -12,8 +12,11 @@ export interface TrackCandidate {
 }
 
 export type ResolveStatus = 'ok' | 'ambiguous' | 'no_preview' | 'invalid' | 'not_found';
-export type ResolveSource = 'spotify' | 'deezer' | 'deezer_playlist' | 'search';
-export type InvalidReason = 'spotify_playlist' | 'unsupported_link' | 'fetch_failed' | 'too_many';
+export type ResolveSource =
+  'spotify' | 'spotify_playlist' | 'deezer' | 'deezer_playlist' | 'search';
+/** spotify_playlist: a Spotify playlist/album we could not read; spotify_artist: not supported. */
+export type InvalidReason =
+  'spotify_playlist' | 'spotify_artist' | 'unsupported_link' | 'fetch_failed' | 'too_many';
 
 export interface ResolvedItem {
   /** The line or link the user pasted. */
