@@ -3,6 +3,26 @@ import type { EngineTrack, ResolvedItem, TrackCandidate } from '@lasaco/shared';
 import { parseInput, MAX_ITEMS, type ParsedInput } from './parse';
 import type { DeezerApi, DeezerTrack, SpotifyApi } from './types';
 
+/** Resolve many tracks at once; the Deezer client keeps the global rate limit. */
+async function mapLimit<T, R>(
+  items: T[],
+  limit: number,
+  fn: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const out = new Array<R>(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++;
+      out[i] = await fn(items[i] as T);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return out;
+}
+
+const PARALLEL = 6;
+
 export const AUTO_ACCEPT_CONFIDENCE = 0.85;
 
 export function toCandidate(t: DeezerTrack, confidence?: number): TrackCandidate {
@@ -78,20 +98,55 @@ export class MusicResolver {
         break;
       }
       try {
-        items.push(...(await this.resolveOne(p)));
+        items.push(...(await this.resolveOne(p, MAX_ITEMS - items.length)));
       } catch {
         items.push({ input: p.raw, source: null, status: 'invalid', reason: 'fetch_failed' });
       }
     }
-    return items.slice(0, MAX_ITEMS + 1);
+    // The same Deezer song reached from two links (a playlist with the same song twice, a
+    // Spotify and a Deezer link) counts once.
+    const seen = new Set<number>();
+    return items
+      .filter((i) => {
+        if (i.status !== 'ok' || !i.track) return true;
+        if (seen.has(i.track.deezerId)) return false;
+        seen.add(i.track.deezerId);
+        return true;
+      })
+      .slice(0, MAX_ITEMS + 1);
   }
 
-  private async resolveOne(p: ParsedInput): Promise<ResolvedItem[]> {
+  private async resolveOne(p: ParsedInput, room = MAX_ITEMS): Promise<ResolvedItem[]> {
     switch (p.kind) {
       case 'unsupported':
         return [{ input: p.raw, source: null, status: 'invalid', reason: 'unsupported_link' }];
-      case 'spotify_collection':
-        return [{ input: p.raw, source: 'spotify', status: 'invalid', reason: 'spotify_playlist' }];
+      case 'spotify_collection': {
+        if (p.collection === 'artist')
+          return [{ input: p.raw, source: 'spotify', status: 'invalid', reason: 'spotify_artist' }];
+        // ADR-013: the public embed page lists the whole playlist / album.
+        const tracks = await this.spotify.getCollectionTracks(p.collection, p.id);
+        if (!tracks?.length)
+          return [
+            { input: p.raw, source: 'spotify', status: 'invalid', reason: 'spotify_playlist' },
+          ];
+        const seen = new Set<string>();
+        const unique = tracks.filter((t) => !seen.has(t.id) && seen.add(t.id)).slice(0, room);
+        return mapLimit(unique, PARALLEL, async (t): Promise<ResolvedItem> => {
+          const input = `https://open.spotify.com/track/${t.id}`;
+          try {
+            return await this.matchSpotify(t, input, 'spotify_playlist');
+          } catch {
+            const hint = { title: t.title, artist: t.artist };
+            return {
+              input,
+              source: 'spotify_playlist',
+              status: 'invalid',
+              reason: 'fetch_failed',
+              hint,
+            };
+          }
+        });
+      }
       case 'deezer_short': {
         const target = await this.deezer.expandShortLink(p.url);
         const next = target ? parseInput(target)[0] : undefined;
@@ -136,6 +191,15 @@ export class MusicResolver {
   private async resolveSpotify(id: string, raw: string): Promise<ResolvedItem> {
     const meta = await this.spotify.getTrackMeta(id);
     if (!meta) return { input: raw, source: 'spotify', status: 'invalid', reason: 'fetch_failed' };
+    return this.matchSpotify(meta, raw, 'spotify');
+  }
+
+  /** Spotify title/artist (from oEmbed + page, or the playlist embed) → best Deezer track. */
+  private async matchSpotify(
+    meta: { title: string; artist: string | null; durationS: number | null },
+    raw: string,
+    source: 'spotify' | 'spotify_playlist',
+  ): Promise<ResolvedItem> {
     const hint = { title: meta.title, artist: meta.artist };
     const title = searchableTitle(meta.title);
     const artist = meta.artist?.split(',')[0]?.trim() ?? null;
@@ -154,12 +218,12 @@ export class MusicResolver {
       );
       if (confident) break;
     }
-    if (!results.length) return { input: raw, source: 'spotify', status: 'not_found', hint };
+    if (!results.length) return { input: raw, source, status: 'not_found', hint };
     const playable = results.filter(hasPreview);
     if (!playable.length) {
       return {
         input: raw,
-        source: 'spotify',
+        source,
         status: 'no_preview',
         hint,
         track: toCandidate(results[0] as DeezerTrack),
@@ -172,7 +236,7 @@ export class MusicResolver {
     if (best && best.c >= AUTO_ACCEPT_CONFIDENCE) {
       return {
         input: raw,
-        source: 'spotify',
+        source,
         status: 'ok',
         hint,
         track: toCandidate(best.t, best.c),
@@ -180,7 +244,7 @@ export class MusicResolver {
     }
     return {
       input: raw,
-      source: 'spotify',
+      source,
       status: 'ambiguous',
       hint,
       candidates: scored.slice(0, 3).map(({ t, c }) => toCandidate(t, c)),
@@ -200,12 +264,8 @@ export class MusicResolver {
 
   /** Fresh metadata for the tracks of a room (titles stay on the server). */
   async getEngineTracks(ids: number[], addedBy: string | null = null): Promise<EngineTrack[]> {
-    const out: EngineTrack[] = [];
-    for (const id of [...new Set(ids)]) {
-      const t = await this.deezer.getTrack(id);
-      if (t && hasPreview(t)) out.push(toEngineTrack(t, addedBy));
-    }
-    return out;
+    const found = await mapLimit([...new Set(ids)], PARALLEL, (id) => this.deezer.getTrack(id));
+    return found.flatMap((t) => (t && hasPreview(t) ? [toEngineTrack(t, addedBy)] : []));
   }
 
   async getTrackCandidate(id: number): Promise<TrackCandidate | null> {

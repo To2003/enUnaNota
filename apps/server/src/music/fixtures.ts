@@ -1,6 +1,12 @@
 import { titleSimilarity } from '@lasaco/shared';
 import { generateMelodyWav, type AudioSource } from './audio';
-import type { DeezerApi, DeezerTrack, SpotifyApi, SpotifyMeta } from './types';
+import type {
+  DeezerApi,
+  DeezerTrack,
+  SpotifyApi,
+  SpotifyCollectionTrack,
+  SpotifyMeta,
+} from './types';
 
 /**
  * Offline catalog for MUSIC_FIXTURES=1 (tests, E2E, playing without network). The ids are
@@ -84,6 +90,16 @@ export class FixtureSpotify implements SpotifyApi {
     return t
       ? { title: t.title, artist: t.artist.name, thumbnail: null, durationS: t.duration ?? null }
       : null;
+  }
+
+  /** Any playlist / album id → the first 8 catalog songs (offline dev and E2E). */
+  async getCollectionTracks(): Promise<SpotifyCollectionTrack[]> {
+    return FIXTURE_TRACKS.slice(0, 8).map((t, i) => ({
+      id: fixtureSpotifyId(i),
+      title: t.title,
+      artist: t.artist.name,
+      durationS: t.duration ?? null,
+    }));
   }
 }
 

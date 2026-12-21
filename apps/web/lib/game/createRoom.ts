@@ -12,7 +12,7 @@ export async function createRoom(
   const { socket } = getSocket();
   if (!socket.connected) socket.connect();
   try {
-    const ack = await socket.timeout(20000).emitWithAck('room:create', {
+    const ack = await socket.timeout(60000).emitWithAck('room:create', {
       settings,
       source: { type: 'tracks', deezerIds },
       ...(restore ? { restore } : {}),

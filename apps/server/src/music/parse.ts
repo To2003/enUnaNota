@@ -1,7 +1,12 @@
 /** SPEC §8.1 — what a pasted text contains. */
 export type ParsedInput =
   | { kind: 'spotify_track'; id: string; raw: string }
-  | { kind: 'spotify_collection'; raw: string }
+  | {
+      kind: 'spotify_collection';
+      collection: 'playlist' | 'album' | 'artist';
+      id: string;
+      raw: string;
+    }
   | { kind: 'deezer_track'; id: number; raw: string }
   | { kind: 'deezer_playlist'; id: number; raw: string }
   | { kind: 'deezer_short'; url: string; raw: string }
@@ -14,7 +19,8 @@ const SPOTIFY_TRACK =
   /open\.spotify\.com\/(?:intl-[a-z]{2}(?:-[a-z]{2})?\/)?(?:embed\/)?track\/([A-Za-z0-9]{22})/i;
 const SPOTIFY_URI = /spotify:track:([A-Za-z0-9]{22})/i;
 const SPOTIFY_COLLECTION =
-  /open\.spotify\.com\/(?:intl-[a-z]{2}(?:-[a-z]{2})?\/)?(?:playlist|album|artist)\//i;
+  /open\.spotify\.com\/(?:intl-[a-z]{2}(?:-[a-z]{2})?\/)?(?:embed\/)?(playlist|album|artist)\/([A-Za-z0-9]{22})/i;
+const SPOTIFY_COLLECTION_URI = /spotify:(playlist|album|artist):([A-Za-z0-9]{22})/i;
 const DEEZER_TRACK = /deezer\.com\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?track\/(\d+)/i;
 const DEEZER_PLAYLIST = /deezer\.com\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?playlist\/(\d+)/i;
 const DEEZER_SHORT = /https?:\/\/(?:link\.deezer\.com|deezer\.page\.link)\/[^\s]+/i;
@@ -23,8 +29,10 @@ const URL_RE = /https?:\/\/[^\s]+|spotify:[a-z]+:[A-Za-z0-9]+/gi;
 function parseToken(raw: string): ParsedInput {
   let m = SPOTIFY_TRACK.exec(raw) ?? SPOTIFY_URI.exec(raw);
   if (m?.[1]) return { kind: 'spotify_track', id: m[1], raw };
-  if (SPOTIFY_COLLECTION.test(raw) || /^spotify:(playlist|album):/i.test(raw)) {
-    return { kind: 'spotify_collection', raw };
+  m = SPOTIFY_COLLECTION.exec(raw) ?? SPOTIFY_COLLECTION_URI.exec(raw);
+  if (m?.[1] && m[2]) {
+    const collection = m[1].toLowerCase() as 'playlist' | 'album' | 'artist';
+    return { kind: 'spotify_collection', collection, id: m[2], raw };
   }
   m = DEEZER_TRACK.exec(raw);
   if (m?.[1]) return { kind: 'deezer_track', id: Number(m[1]), raw };
@@ -43,6 +51,8 @@ function key(p: ParsedInput): string {
       return `${p.kind}:${p.id}`;
     case 'deezer_short':
       return `${p.kind}:${p.url}`;
+    case 'spotify_collection':
+      return `${p.kind}:${p.collection}:${p.id}`;
     case 'search':
       return `search:${p.query.toLowerCase()}`;
     default:

@@ -16,6 +16,8 @@ function reasonText(item: ResolvedItem): string | null {
   switch (item.reason) {
     case 'spotify_playlist':
       return copy.resolver.spotifyPlaylist;
+    case 'spotify_artist':
+      return copy.resolver.spotifyArtist;
     case 'fetch_failed':
       return copy.resolver.fetchFailed;
     case 'too_many':

@@ -355,6 +355,7 @@ GAME_OVER ──rematch──► LOBBY (mismos jugadores y temas, puntos en cero
 - `spotify:track:{id}`
 - `https://www.deezer.com/(xx/)?track/{id}`, `https://link.deezer.com/...` (seguir redirect)
 - `https://www.deezer.com/(xx/)?playlist/{id}` (importación)
+- `https://open.spotify.com/(intl-xx/)?{playlist|album}/{id}` y `spotify:{playlist|album}:{id}` (importación, ADR-013). Los links de artista no se aceptan.
 - Texto con varias líneas de cualquiera de los anteriores
 - Búsqueda libre "título artista" (CU-10)
 
@@ -362,6 +363,8 @@ GAME_OVER ──rematch──► LOBBY (mismos jugadores y temas, puntos en cero
 1. `GET https://open.spotify.com/oembed?url={trackUrl}` → `title`, `thumbnail_url`.
 2. `GET` de la página pública del track y leer `<meta property="og:title">` / `og:description` (incluye artista) — solo metadatos de preview, como cualquier unfurler de links. Timeout 4 s; si falla, se sigue solo con el título.
 3. Cachear por `spotify_id` en `tracks`.
+
+**Spotify playlist / álbum → lista de temas (sin Web API, ADR-013):** `GET https://open.spotify.com/embed/{playlist|album}/{id}` (timeout 8 s) y leer `trackList` del JSON `__NEXT_DATA__`: id, título, artistas y duración de cada tema. Cada uno se busca en Deezer como un link de track (hasta 6 en paralelo, dentro del rate limit). Si la página no se puede leer → `invalid / spotify_playlist`.
 
 **Match en Deezer:**
 1. `GET https://api.deezer.com/search?q=track:"{title}" artist:"{artist}"&limit=5` (si no hay artista: `q={title}`).
@@ -623,7 +626,7 @@ Trabajar **un hito a la vez**. Al cerrar cada uno: tests verdes, deploy de previ
 | # | Decisión | Alternativas descartadas | Motivo |
 |---|---|---|---|
 | ADR-001 | Audio desde previews de **Deezer** | Spotify Web API / Web Playback SDK / iFrame | Spotify: Premium obligatorio, 5 usuarios en dev mode, sin playlists ajenas, sin previews; iFrame no permite cortar 1 s confiable |
-| ADR-002 | Links de Spotify solo como **entrada** (oEmbed + OpenGraph) | No aceptar Spotify | Es lo que la gente tiene a mano |
+| ADR-002 | Links de Spotify solo como **entrada** (oEmbed + OpenGraph; playlists/álbumes desde la página embebida, ADR-013) | No aceptar Spotify | Es lo que la gente tiene a mano |
 | ADR-003 | Server **Socket.IO en Render** autoritativo | Supabase Realtime broadcast; Cloudflare Durable Objects | Mismo stack que proyectos previos; Supabase broadcast no es autoritativo. Si el sueño de Render molesta → migrar a Durable Objects (sin tarjeta) |
 | ADR-004 | **Motor puro** en `packages/shared` | Lógica dentro de handlers | Testeable con reloj falso; reutilizable |
 | ADR-005 | **Web Audio API** | `<audio>` HTML | Corte exacto de 1 s y start programado para sync |
@@ -634,6 +637,7 @@ Trabajar **un hito a la vez**. Al cerrar cada uno: tests verdes, deploy de previ
 | ADR-010 | Volver a la sala sin duplicarse | `sessionStorage` sin otra vía de vuelta | Token en `localStorage` + volver por apodo (`docs/adr/010-rejoin-by-name.md`) |
 | ADR-011 | Revancha en la misma sala y sin mínimo de jugadores | Armar otra sala e importar de nuevo; mínimo 2 | Reimportar tarda; jugar de a uno sirve para probar y arrancar (`docs/adr/011-rematch-and-solo.md`) |
 | ADR-012 | Rearmar la sala después de un reinicio del server | Persistir salas en la base (M5/M6); perder la sala | `hostToken` firmado con `ROOM_SECRET` + receta en el navegador del host (`docs/adr/012-rebuild-room-after-restart.md`) |
+| ADR-013 | Playlists y álbumes de Spotify desde la página del reproductor embebido | Web API; pedir Ctrl+A/Ctrl+C (solo app de escritorio) | Importar pegando un link, sin login ni API (`docs/adr/013-spotify-playlists-from-embed-page.md`) |
 
 ## 19. Preguntas abiertas / fuera de alcance
 - Nombre final y dominio.

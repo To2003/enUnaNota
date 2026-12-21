@@ -1,5 +1,11 @@
 import { LRUCache } from 'lru-cache';
-import type { FetchLike, SpotifyApi, SpotifyMeta } from './types';
+import type {
+  FetchLike,
+  SpotifyApi,
+  SpotifyCollectionTrack,
+  SpotifyCollectionType,
+  SpotifyMeta,
+} from './types';
 
 const UA = 'Mozilla/5.0 (compatible; LaSacoBot/1.0; +link preview)';
 
@@ -57,11 +63,51 @@ export function parseSpotifyPage(html: string): {
 }
 
 /**
+ * Tracks of a public playlist / album from the embed player page (`open.spotify.com/embed/…`):
+ * the page carries the whole list (title, artists, duration) in its `__NEXT_DATA__` JSON.
+ * No Web API, no login, nothing is played from Spotify (ADR-013). null when the shape changed.
+ */
+export function parseSpotifyEmbed(html: string): SpotifyCollectionTrack[] | null {
+  const m = /<script id="__NEXT_DATA__" type="application\/json">([\s\S]*?)<\/script>/.exec(html);
+  if (!m?.[1]) return null;
+  let list: unknown;
+  try {
+    const data = JSON.parse(m[1]) as {
+      props?: { pageProps?: { state?: { data?: { entity?: { trackList?: unknown } } } } };
+    };
+    list = data.props?.pageProps?.state?.data?.entity?.trackList;
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(list)) return null;
+  const tracks: SpotifyCollectionTrack[] = [];
+  for (const raw of list as Array<Record<string, unknown>>) {
+    const id = /^spotify:track:([A-Za-z0-9]{22})$/.exec(String(raw.uri ?? ''))?.[1];
+    const title = typeof raw.title === 'string' ? raw.title.trim() : '';
+    if (!id || !title) continue;
+    const artist =
+      typeof raw.subtitle === 'string'
+        ? raw.subtitle
+            .replace(/\u00a0/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim() || null
+        : null;
+    const ms = typeof raw.duration === 'number' ? raw.duration : null;
+    tracks.push({ id, title, artist, durationS: ms && ms > 0 ? Math.round(ms / 1000) : null });
+  }
+  return tracks;
+}
+
+/**
  * Spotify metadata WITHOUT the Web API (ADR-001/002): oEmbed for the title and thumbnail, then
  * the public page's OpenGraph for the artist (like any link unfurler). 4 s timeout on the page.
  */
 export class SpotifyMetaClient implements SpotifyApi {
   private readonly cache = new LRUCache<string, SpotifyMeta>({ max: 5000, ttl: 24 * 60 * 60_000 });
+  private readonly collections = new LRUCache<string, SpotifyCollectionTrack[]>({
+    max: 200,
+    ttl: 10 * 60_000,
+  });
 
   constructor(private readonly fetchFn: FetchLike = fetch) {}
 
@@ -107,5 +153,26 @@ export class SpotifyMetaClient implements SpotifyApi {
     const result = { title, artist, thumbnail, durationS };
     this.cache.set(id, result);
     return result;
+  }
+
+  async getCollectionTracks(
+    type: SpotifyCollectionType,
+    id: string,
+  ): Promise<SpotifyCollectionTrack[] | null> {
+    const key = `${type}:${id}`;
+    const hit = this.collections.get(key);
+    if (hit) return hit;
+    try {
+      const res = await this.fetchFn(`https://open.spotify.com/embed/${type}/${id}`, {
+        signal: AbortSignal.timeout(8000),
+        headers: { 'user-agent': UA, 'accept-language': 'en' },
+      });
+      if (!res.ok) return null;
+      const tracks = parseSpotifyEmbed(await res.text());
+      if (tracks?.length) this.collections.set(key, tracks);
+      return tracks;
+    } catch {
+      return null;
+    }
   }
 }

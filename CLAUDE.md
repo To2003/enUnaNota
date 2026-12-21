@@ -22,6 +22,7 @@ pnpm -F web dev
 pnpm -F server dev
 MUSIC_FIXTURES=1 pnpm dev   # sin red: catálogo de 24 temas falsos + audio generado
 pnpm -F server fixtures:record  # regraba fixtures reales de Deezer/Spotify (necesita red)
+pnpm -F server fixtures:record --embeds  # solo las páginas embebidas de playlist/álbum (ADR-013)
 pnpm test              # vitest en todo el monorepo
 pnpm -F shared test --coverage
 pnpm e2e               # playwright: Pantalla + 3 jugadores (levanta server con fixtures)
@@ -34,7 +35,7 @@ supabase db reset      # aplica migrations + seed
 (Si cambiás o agregás comandos, actualizá esta sección.)
 
 ## Reglas duras (no negociables)
-1. **Nunca usar la Spotify Web API, Web Playback SDK ni el iFrame API de Spotify para reproducir.** De Spotify solo leemos metadatos públicos del link (oEmbed + OpenGraph). Ver ADR-001/002.
+1. **Nunca usar la Spotify Web API, Web Playback SDK ni el iFrame API de Spotify para reproducir.** De Spotify solo leemos metadatos públicos del link (oEmbed + OpenGraph, y para playlists/álbumes la página pública del reproductor embebido `open.spotify.com/embed/…`). Ver ADR-001/002/013.
 2. **Nunca guardar URLs de preview de Deezer en la DB**: expiran. Se piden frescas por `deezer_id`.
 3. **Todas las llamadas a Deezer pasan por `apps/server`** (no hay CORS y hay rate limit de 50 req/5 s).
 4. **El título/artista de la canción en juego jamás viaja al cliente antes de `round:reveal`.** El audio se pide por `audioToken` opaco.
