@@ -167,6 +167,17 @@ export function registerGameHandlers(
         playerId = null;
         playerToken = null;
       }
+      // Lost token (tab closed, another browser): the same name takes the place back, so the
+      // player is not duplicated and can return mid-game with their score (ADR-010).
+      if (!playerId && p.displayName) {
+        const same = target.playerByName(p.displayName);
+        if (same && target.kicked.has(same.id)) return ack?.(ackError('KICKED'));
+        if (same?.connected) return ack?.(ackError('NAME_TAKEN'));
+        if (same) {
+          playerId = same.id;
+          playerToken = target.reissueToken(same.id);
+        }
+      }
       if (playerId) {
         target.dispatch({ type: 'PLAYER_CONNECTION', playerId, connected: true });
       } else {

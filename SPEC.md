@@ -478,7 +478,8 @@ Namespace `/game`. Todos los payloads definidos en `packages/shared/protocol` co
 `room:snapshot` se manda después de **cada** cambio de estado (ADR-009). `snippet:play` lleva también `round` y `offsetMs`; `level: null` es la reproducción del reveal.
 
 ### 11.3 Reconexión
-- `playerToken` (opaco, en `sessionStorage`) → al reconectar `room:join` con el mismo token recupera el lugar.
+- `playerToken` (opaco, en `localStorage` por sala; ADR-010) → al reconectar `room:join` con el mismo token recupera el lugar.
+- Sin token, el mismo apodo de un jugador **desconectado** recupera su lugar y su puntaje, también a mitad de partida; si el apodo está conectado → `NAME_TAKEN` (ADR-010).
 - Salas viven en memoria; si el server se reinicia, las partidas en curso se pierden (aceptado en free tier; se avisa "Se reinició el server, armá otra partida").
 - Sala sin conexiones por 10 min → se destruye.
 
@@ -627,6 +628,7 @@ Trabajar **un hito a la vez**. Al cerrar cada uno: tests verdes, deploy de previ
 | ADR-007 | App **no graba** el tarareo, lo valida el grupo | Reconocimiento de audio | Fiel al juego original, cero complejidad y cero privacidad comprometida |
 | ADR-008 | Matching: JW por tokens + cobertura mínima | `max(JW, tokenSetRatio)` puro | Aprobaba títulos parciales y parecidos-pero-distintos (`docs/adr/008-matching-adjustments.md`) |
 | ADR-009 | Aclaraciones del motor | — | Huecos del SPEC decididos en M1–M4 (`docs/adr/009-engine-clarifications.md`) |
+| ADR-010 | Volver a la sala sin duplicarse | `sessionStorage` sin otra vía de vuelta | Token en `localStorage` + volver por apodo (`docs/adr/010-rejoin-by-name.md`) |
 
 ## 19. Preguntas abiertas / fuera de alcance
 - Nombre final y dominio.

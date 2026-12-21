@@ -5,9 +5,15 @@ const ss = () => (typeof window === 'undefined' ? null : window.sessionStorage);
 const ls = () => (typeof window === 'undefined' ? null : window.localStorage);
 
 export const storage = {
-  playerToken: (code: string) => ss()?.getItem(`lasaco:player:${code}`) ?? undefined,
-  setPlayerToken: (code: string, token: string) => ss()?.setItem(`lasaco:player:${code}`, token),
-  clearPlayerToken: (code: string) => ss()?.removeItem(`lasaco:player:${code}`),
+  // localStorage (not sessionStorage): closing the tab or the phone killing it must not turn
+  // the player into a new one (ADR-010). Another tab of the same browser takes the place over.
+  playerToken: (code: string) =>
+    ls()?.getItem(`lasaco:player:${code}`) ?? ss()?.getItem(`lasaco:player:${code}`) ?? undefined,
+  setPlayerToken: (code: string, token: string) => ls()?.setItem(`lasaco:player:${code}`, token),
+  clearPlayerToken: (code: string) => {
+    ls()?.removeItem(`lasaco:player:${code}`);
+    ss()?.removeItem(`lasaco:player:${code}`);
+  },
   hostToken: (code: string) =>
     ss()?.getItem(`lasaco:host:${code}`) ?? ls()?.getItem(`lasaco:host:${code}`) ?? undefined,
   setHostToken: (code: string, token: string) => {

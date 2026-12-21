@@ -214,6 +214,26 @@ describe('MusicResolver', () => {
     });
   });
 
+  it('falls back to a plain search when the strict one returns unrelated tracks (REAL responses)', async () => {
+    const THE_MAN = '5aWhs651KYM26HYM16kRdk';
+    const f = fakeFetch([
+      [/oembed\?url=.*5aWhs651KYM26HYM16kRdk/, json(`live/spotify-oembed-${THE_MAN}.json`)],
+      [
+        /open\.spotify\.com\/track\/5aWhs651KYM26HYM16kRdk/,
+        html(`live/spotify-page-${THE_MAN}.html`),
+      ],
+      // Deezer's strict search answers with DJ Kay Slay mixtapes for this song.
+      [/api\.deezer\.com\/search\?q=track:"The Man"/, json('live/deezer-search-3.json')],
+      [/api\.deezer\.com\/search\?q=The Man The Killers/, json('live/deezer-search-4.json')],
+    ]);
+    const resolver = new MusicResolver(new DeezerClient(f), new SpotifyMetaClient(f));
+    const [item] = await resolver.resolve(`https://open.spotify.com/track/${THE_MAN}`);
+    expect(item).toMatchObject({
+      status: 'ok',
+      track: { title: 'The Man', artist: 'The Killers' },
+    });
+  });
+
   it('Spotify playlists, unknown links, failures and searches', async () => {
     const { resolver } = makeResolver();
     const items = await resolver.resolve(

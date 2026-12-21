@@ -139,10 +139,21 @@ export class MusicResolver {
     const hint = { title: meta.title, artist: meta.artist };
     const title = searchableTitle(meta.title);
     const artist = meta.artist?.split(',')[0]?.trim() ?? null;
-    let results = await this.deezer.search(
-      artist ? `track:"${title}" artist:"${artist.replace(/"/g, '')}"` : title,
-    );
-    if (!results.length && artist) results = await this.deezer.search(`${title} ${artist}`);
+    // Strict search first; Deezer sometimes answers it with unrelated tracks (mixtapes,
+    // covers), so when nothing playable is confident enough, also try a plain search.
+    const queries = artist
+      ? [`track:"${title}" artist:"${artist.replace(/"/g, '')}"`, `${title} ${artist}`]
+      : [title];
+    let results: DeezerTrack[] = [];
+    for (const query of queries) {
+      const found = await this.deezer.search(query);
+      const known = new Set(results.map((t) => t.id));
+      results = [...results, ...found.filter((t) => !known.has(t.id))];
+      const confident = results.some(
+        (t) => hasPreview(t) && scoreCandidate(meta, t) >= AUTO_ACCEPT_CONFIDENCE,
+      );
+      if (confident) break;
+    }
     if (!results.length) return { input: raw, source: 'spotify', status: 'not_found', hint };
     const playable = results.filter(hasPreview);
     if (!playable.length) {

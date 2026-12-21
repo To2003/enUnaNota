@@ -37,6 +37,11 @@ export function useRoom(code: string, role: 'player' | 'screen') {
       }
       if (!ack.ok) {
         if (ack.code === 'BAD_NAME' || ack.code === 'KICKED') storage.clearPlayerToken(code);
+        // A token-only rejoin that the server no longer knows: just show the join form.
+        if (ack.code === 'BAD_NAME' && !req.displayName) {
+          useGame.setState({ status: 'idle', error: null });
+          return false;
+        }
         useGame.setState({ status: 'error', error: { code: ack.code, message: ack.message } });
         return false;
       }

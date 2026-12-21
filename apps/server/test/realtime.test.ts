@@ -224,6 +224,64 @@ describe('room lifecycle', () => {
     ).toMatchObject({ code: 'KICKED' });
   });
 
+  it('rejoins by name when the token is lost: no duplicates, back mid-game (ADR-010)', async () => {
+    const { host, code } = await setupRoom(3);
+    const juli = await joinPlayer(code, 'Juli', 0);
+    const tomi = await joinPlayer(code, 'Tomi', 0);
+
+    // Same name while connected → refused, so two different people never share a place.
+    const twin = connect(port);
+    clients.push(twin);
+    expect(
+      await twin
+        .timeout(3000)
+        .emitWithAck('room:join', { code, role: 'player', displayName: 'juli ' }),
+    ).toMatchObject({ ok: false, code: 'NAME_TAKEN' });
+
+    // Lobby: Juli closes the tab and comes back from another browser (no token).
+    juli.socket.close();
+    await waitFor(
+      () => host.last()!.players.find((p) => p.id === juli.playerId)?.connected === false,
+    );
+    const back = await twin
+      .timeout(3000)
+      .emitWithAck('room:join', { code, role: 'player', displayName: 'Júli' });
+    expect(back).toMatchObject({ ok: true, playerId: juli.playerId });
+    if (!back.ok) return;
+    expect(back.playerToken).not.toBe(juli.playerToken);
+    expect(back.snapshot.players).toHaveLength(2);
+    // The old token no longer works.
+    const stale = connect(port);
+    clients.push(stale);
+    const staleAck = await stale
+      .timeout(3000)
+      .emitWithAck('room:join', { code, role: 'player', playerToken: juli.playerToken });
+    expect(staleAck).toMatchObject({ ok: false, code: 'BAD_NAME' });
+
+    // Mid-game: Tomi drops and returns by name with his score; a new name is still refused.
+    expect(await host.timeout(3000).emitWithAck('host:start', {})).toEqual({ ok: true });
+    await untilAudible(host);
+    tomi.socket.close();
+    await waitFor(
+      () => host.last()!.players.find((p) => p.id === tomi.playerId)?.connected === false,
+    );
+    const newcomer = connect(port);
+    clients.push(newcomer);
+    expect(
+      await newcomer
+        .timeout(3000)
+        .emitWithAck('room:join', { code, role: 'player', displayName: 'Caro' }),
+    ).toMatchObject({ ok: false, code: 'GAME_IN_PROGRESS' });
+    const tomiBack = await newcomer
+      .timeout(3000)
+      .emitWithAck('room:join', { code, role: 'player', displayName: 'Tomi' });
+    expect(tomiBack).toMatchObject({ ok: true, playerId: tomi.playerId });
+    await waitFor(
+      () => host.last()!.players.find((p) => p.id === tomi.playerId)?.connected === true,
+    );
+    expect(host.last()!.players).toHaveLength(2);
+  });
+
   it('needs a Screen in screen mode and never sends the title before the reveal', async () => {
     const host = connect(port);
     clients.push(host);
@@ -235,14 +293,12 @@ describe('room lifecycle', () => {
     expect(created.trackCount).toBe(1); // searches are ambiguous: only the Deezer link is taken
     const a = await joinPlayer(created.code, 'Ana', 20);
     const b = await joinPlayer(created.code, 'Beto', 20);
-    await host
-      .timeout(3000)
-      .emitWithAck('room:join', {
-        code: created.code,
-        role: 'player',
-        displayName: 'Host',
-        hostToken: created.hostToken,
-      });
+    await host.timeout(3000).emitWithAck('room:join', {
+      code: created.code,
+      role: 'player',
+      displayName: 'Host',
+      hostToken: created.hostToken,
+    });
     expect(await host.timeout(3000).emitWithAck('host:start', {})).toMatchObject({
       ok: false,
       code: 'NO_SCREEN',

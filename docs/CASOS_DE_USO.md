@@ -159,7 +159,7 @@
 - **Flujo:** pantalla muestra tapa + título + artista + quién la subió + quién la sacó y cómo; suenan ~5 s más del preview; tabla parcial animada; a los 6 s (o "Siguiente" del host) pasa a la próxima.
 
 ### CU-23 — Reconectarse
-- **Flujo:** si el socket se corta, el cliente reintenta con `roomCode + playerToken` (guardado en `sessionStorage`). El server lo reengancha a su lugar con su puntaje y le manda un `room:snapshot` con la fase actual. Si pasaron > 2 min se lo marca ausente (no cuenta para votos).
+- **Flujo:** si el socket se corta, el cliente reintenta con `roomCode + playerToken` (guardado en `localStorage`). Si perdió el token (otro navegador, borró datos), entra con el **mismo apodo** y recupera el lugar mientras ese jugador figure desconectado (ADR-010). El server lo reengancha a su lugar con su puntaje y le manda un `room:snapshot` con la fase actual. Si pasaron > 2 min se lo marca ausente (no cuenta para votos).
 
 ### CU-24 — Terminar partida y guardar
 - **Flujo:** tras la última canción → podio animado → el server (con service role) inserta `matches`, `match_players`, `match_rounds` en una transacción (RPC) y actualiza `group_tracks.times_played`. Si falla, reintenta 3 veces y guarda en cola local del server.

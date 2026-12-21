@@ -259,7 +259,19 @@ function ScreenLobby({
                 className="flex items-center gap-3 rounded-2xl bg-noche-2/80 px-4 py-3"
               >
                 <Avatar avatar={p.avatar} size="md" dim={!p.connected} />
-                <span className="min-w-0 truncate text-2xl font-bold">{p.name}</span>
+                <span className="min-w-0 flex-1 truncate text-2xl font-bold">{p.name}</span>
+                {isHost && (
+                  <button
+                    type="button"
+                    aria-label={`${copy.host.kick} a ${p.name}`}
+                    onClick={() => {
+                      if (window.confirm(copy.host.kickConfirm(p.name))) actions.host.kick(p.id);
+                    }}
+                    className="grid size-9 shrink-0 place-items-center rounded-full text-xl text-niebla hover:bg-rojo/20 hover:text-rojo"
+                  >
+                    ×
+                  </button>
+                )}
               </motion.li>
             ))}
           </AnimatePresence>

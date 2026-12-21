@@ -227,6 +227,20 @@ export class Room {
     return { playerId, playerToken };
   }
 
+  /** A fresh token for an existing player; the old ones stop working (rejoin by name). */
+  reissueToken(playerId: string): string {
+    for (const [t, id] of this.playerTokens) if (id === playerId) this.playerTokens.delete(t);
+    const playerToken = randomToken();
+    this.playerTokens.set(playerToken, playerId);
+    return playerToken;
+  }
+
+  /** The active player with this display name (case, accents and spaces ignored). */
+  playerByName(name: string) {
+    const key = nameKey(name);
+    return this.state.players.find((p) => !p.left && nameKey(p.name) === key) ?? null;
+  }
+
   forgetToken(token: string) {
     this.playerTokens.delete(token);
   }
@@ -284,4 +298,13 @@ export class Room {
     }
     this.members.clear();
   }
+}
+
+function nameKey(name: string): string {
+  return name
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
 }

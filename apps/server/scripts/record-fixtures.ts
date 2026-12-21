@@ -15,6 +15,9 @@ const searches = [
   'track:"Despacito" artist:"Luis Fonsi"',
   'Persiana Americana Soda Stereo',
   'tusa karol g',
+  // Strict search returns unrelated mixtape tracks for these; the plain one finds the song.
+  'track:"The Man" artist:"The Killers"',
+  'The Man The Killers',
 ];
 
 async function save(name: string, url: string, headers: Record<string, string> = {}) {
