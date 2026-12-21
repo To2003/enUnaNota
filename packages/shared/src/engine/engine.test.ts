@@ -46,13 +46,13 @@ describe('lobby', () => {
     expect(sim.state.players[0]?.name).toBe('Juli');
   });
 
-  it('needs 2 connected players and at least one track to start', () => {
-    const one = new Sim({ players: 1 });
-    expect(one.dispatch({ type: 'START' })).toContainEqual({
+  it('needs one connected player and at least one track to start (ADR-011)', () => {
+    const none = new Sim({ players: 0 });
+    expect(none.dispatch({ type: 'START' })).toContainEqual({
       type: 'error',
       code: 'NOT_ENOUGH_PLAYERS',
     });
-    expect(one.state.phase).toBe('LOBBY');
+    expect(none.state.phase).toBe('LOBBY');
 
     const noTracks = new Sim({ players: 2, tracks: [] });
     expect(noTracks.dispatch({ type: 'START' })).toContainEqual({
@@ -60,12 +60,16 @@ describe('lobby', () => {
       code: 'NO_TRACKS',
     });
 
-    const disconnected = new Sim({ players: 2 });
-    disconnected.dispatch({ type: 'PLAYER_CONNECTION', playerId: 'p2', connected: false });
+    const disconnected = new Sim({ players: 1 });
+    disconnected.dispatch({ type: 'PLAYER_CONNECTION', playerId: 'p1', connected: false });
     expect(disconnected.dispatch({ type: 'START' })).toContainEqual({
       type: 'error',
       code: 'NOT_ENOUGH_PLAYERS',
     });
+
+    const solo = new Sim({ players: 1 });
+    solo.dispatch({ type: 'START' });
+    expect(solo.state.phase).toBe('ROUND_INTRO');
   });
 
   it('removes players and adds tracks only in the lobby', () => {
@@ -858,5 +862,140 @@ describe('purity', () => {
     reduce(b.state, { type: 'START' }, ctx);
     expect(b.state).toEqual(before);
     expect(toPublicState(b.state, 1000).phase).toBe('LOBBY');
+  });
+});
+
+describe('solo game (ADR-011)', () => {
+  it('a single player can play a whole match: wins rounds and own songs stay open', () => {
+    const tracks = TRACKS.map((t) => ({ ...t, addedBy: 'p1' }));
+    const sim = new Sim({ players: 1, tracks, settings: { songCount: 3 } });
+    sim.startAndListen();
+    expect(sim.pub.players[0]?.lockedReason).toBeNull();
+    sim.win('p1');
+    sim.type('p1', sim.currentTrack.title);
+    expect(sim.state.players[0]?.score).toBe(3);
+    // A hum with nobody else to vote is approved (ADR-009).
+    sim.until('ROUND_INTRO');
+    sim.dispatch({ type: 'AUDIO_LOADED', round: 2 });
+    sim.until('SNIPPET_PLAYING');
+    sim.advance(500);
+    sim.win('p1');
+    sim.dispatch({ type: 'ANSWER_HUM', playerId: 'p1' });
+    sim.until('REVEAL');
+    expect(sim.state.history[1]?.winnerId).toBe('p1');
+    sim.until('ROUND_INTRO');
+    sim.dispatch({ type: 'SKIP' });
+    sim.until('GAME_OVER');
+    expect(sim.pub.standings?.map((s) => s.playerId)).toEqual(['p1']);
+  });
+});
+
+describe('rematch (ADR-011)', () => {
+  function playToEnd(sim: Sim) {
+    sim.startAndListen();
+    for (let r = 1; r <= sim.state.queue.length; r++) {
+      if (r > 1) {
+        sim.until('ROUND_INTRO');
+        sim.dispatch({ type: 'AUDIO_LOADED', round: r });
+        sim.until('SNIPPET_PLAYING');
+        sim.advance(500);
+      }
+      sim.win('p1');
+      sim.type('p1', sim.currentTrack.title);
+    }
+    sim.until('GAME_OVER');
+  }
+
+  it('only works from GAME_OVER', () => {
+    const sim = new Sim();
+    expect(sim.dispatch({ type: 'REMATCH' })).toContainEqual({
+      type: 'error',
+      code: 'WRONG_PHASE',
+    });
+    sim.startAndListen();
+    expect(sim.dispatch({ type: 'REMATCH' })).toContainEqual({
+      type: 'error',
+      code: 'WRONG_PHASE',
+    });
+  });
+
+  it('goes back to the lobby with the same players and pool, scores reset', () => {
+    const sim = new Sim({ players: 3, settings: { songCount: 3 } });
+    playToEnd(sim);
+    sim.dispatch({ type: 'PLAYER_REMOVE', playerId: 'p3' });
+    sim.dispatch({ type: 'PLAYER_CONNECTION', playerId: 'p2', connected: false });
+    const fx = sim.dispatch({ type: 'REMATCH' });
+    expect(sim.state.phase).toBe('LOBBY');
+    expect(fx).toContainEqual(
+      expect.objectContaining({
+        type: 'emit',
+        msg: expect.objectContaining({ event: 'room:phase' }),
+      }),
+    );
+    // Whoever left is gone; a disconnected player keeps the seat to come back.
+    expect(sim.state.players.map((p) => [p.id, p.score, p.connected])).toEqual([
+      ['p1', 0, true],
+      ['p2', 0, false],
+    ]);
+    expect(sim.state.players[0]?.stats.correctTyped).toBe(0);
+    expect(sim.state.pool).toHaveLength(TRACKS.length);
+    expect(sim.state.played).toHaveLength(3);
+    expect(sim.pub).toMatchObject({
+      round: 0,
+      standings: null,
+      reveal: null,
+      trackCount: TRACKS.length,
+      playedTrackCount: 3,
+    });
+    // New people can join again and songs can be added.
+    sim.join('p4');
+    expect(sim.state.players).toHaveLength(3);
+    expect(sim.dispatch({ type: 'ADD_TRACKS', tracks: [] })).toEqual([]);
+  });
+
+  it('skipPlayed leaves out the songs already heard; mixing everything may repeat them', () => {
+    const sim = new Sim({ settings: { songCount: 3 } });
+    playToEnd(sim);
+    const first = sim.state.queue.map((t) => t.id);
+    sim.dispatch({ type: 'REMATCH' });
+    sim.dispatch({ type: 'START', skipPlayed: true });
+    const second = sim.state.queue.map((t) => t.id);
+    expect(second).toHaveLength(3);
+    expect(second.some((id) => first.includes(id))).toBe(false);
+
+    // Third match: the 6 tracks are all played, so only "mix everything" can start.
+    for (let r = 1; r <= 3; r++) {
+      if (r > 1) {
+        sim.until('ROUND_INTRO');
+        sim.dispatch({ type: 'AUDIO_LOADED', round: r });
+      }
+      sim.until('ROUND_INTRO');
+      sim.dispatch({ type: 'SKIP' });
+    }
+    sim.until('GAME_OVER');
+    sim.dispatch({ type: 'REMATCH' });
+    expect(sim.pub.playedTrackCount).toBe(6);
+    expect(sim.dispatch({ type: 'START', skipPlayed: true })).toContainEqual({
+      type: 'error',
+      code: 'NO_FRESH_TRACKS',
+    });
+    expect(sim.state.phase).toBe('LOBBY');
+    sim.dispatch({ type: 'START' });
+    expect(sim.state.phase).toBe('ROUND_INTRO');
+    expect(sim.state.queue).toHaveLength(3);
+  });
+
+  it('with fewer fresh songs than songCount it plays the ones left, plus any added after', () => {
+    const sim = new Sim({ settings: { songCount: 4 } });
+    playToEnd(sim);
+    sim.dispatch({ type: 'REMATCH' });
+    expect(sim.pub.trackCount - sim.pub.playedTrackCount).toBe(2);
+    sim.dispatch({
+      type: 'ADD_TRACKS',
+      tracks: [{ id: 't7', title: 'Tren al Sur', artist: 'Los Prisioneros' }],
+    });
+    sim.dispatch({ type: 'START', skipPlayed: true });
+    expect(sim.state.queue).toHaveLength(3);
+    expect(sim.state.queue.map((t) => t.id)).toContain('t7');
   });
 });

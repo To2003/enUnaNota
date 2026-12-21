@@ -120,6 +120,8 @@ export interface EngineState {
   config: EngineConfig;
   pool: EngineTrack[];
   queue: EngineTrack[];
+  /** Ids of tracks heard in earlier matches of this room (rematch, ADR-011). */
+  played: string[];
   players: PlayerRec[];
   round: RoundRec | null;
   history: RoundResult[];
@@ -135,7 +137,10 @@ export type EngineAction =
   | { type: 'PLAYER_CONNECTION'; playerId: string; connected: boolean }
   | { type: 'ADD_TRACKS'; tracks: EngineTrack[] }
   | { type: 'UPDATE_SETTINGS'; settings: MatchSettings }
-  | { type: 'START' }
+  /** skipPlayed: leave out tracks already heard in this room (rematch, ADR-011). */
+  | { type: 'START'; skipPlayed?: boolean }
+  /** Back to the lobby with the same players and pool, scores reset (ADR-011). */
+  | { type: 'REMATCH' }
   | { type: 'AUDIO_LOADED'; round: number }
   | { type: 'BUZZ'; playerId: string; latencyMs: number }
   | { type: 'ANSWER_TYPED'; playerId: string; text: string }

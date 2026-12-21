@@ -15,6 +15,7 @@ import { HostControls } from './HostControls';
 import { AddSongs, PlayerList, ScreenLink } from './Lobby';
 import { Podium } from './Podium';
 import { RevealCard } from './RevealCard';
+import { RematchButton, StartControls } from './StartControls';
 import { Standings } from './Standings';
 import { VoteBars } from './VoteBars';
 
@@ -141,9 +142,14 @@ function Phase({
             highlightId={meP.id}
             order={s.standings?.map((x) => x.playerId)}
           />
+          {isHost ? (
+            <RematchButton rematch={actions.host.rematch} />
+          ) : (
+            <p className="text-center text-niebla">{copy.game.rematchWait}</p>
+          )}
           <Link
             href="/p/new"
-            className="inline-flex min-h-14 items-center justify-center rounded-2xl bg-violeta font-display text-xl font-bold text-white"
+            className="inline-flex min-h-12 items-center justify-center rounded-2xl border-2 border-violeta/40 bg-noche-3 font-display text-lg font-bold text-humo"
           >
             {copy.game.playAgain}
           </Link>
@@ -163,14 +169,7 @@ function PlayerLobby({
   actions: Actions;
   isHost: boolean;
 }) {
-  const [startError, setStartError] = useState<string | null>(null);
-  const connected = s.players.filter((p) => p.connected).length;
-  const blocker =
-    connected < 2
-      ? copy.lobby.needPlayers
-      : s.screens.connected === 0
-        ? copy.lobby.needScreen
-        : null;
+  const blocker = s.screens.connected === 0 ? copy.lobby.needScreen : null;
   return (
     <div className="flex w-full flex-col gap-5">
       <div className="text-center">
@@ -204,24 +203,7 @@ function PlayerLobby({
       {isHost && (
         <div className="flex flex-col gap-3">
           {s.screens.connected === 0 && <ScreenLink code={s.code} />}
-          <Button
-            className="min-h-16 text-2xl"
-            disabled={!!blocker}
-            onClick={async () => {
-              setStartError(null);
-              try {
-                const ack = await actions.host.start();
-                if (!ack.ok) setStartError(ack.message);
-              } catch {
-                setStartError(copy.errors.generic);
-              }
-            }}
-          >
-            {copy.lobby.start}
-          </Button>
-          {(blocker || startError) && (
-            <p className="text-center text-niebla">{startError ?? blocker}</p>
-          )}
+          <StartControls s={s} start={actions.host.start} blocker={blocker} />
         </div>
       )}
     </div>

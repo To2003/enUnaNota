@@ -65,7 +65,14 @@ export const copy = {
     waitingHost: 'Esperando que arranque la partida…',
     players: (n: number) => (n === 1 ? '1 jugador' : `${n} jugadores`),
     start: 'Arrancar',
-    needPlayers: 'Hacen falta al menos 2 jugadores.',
+    needPlayer: 'Falta que entre al menos un jugador.',
+    rematchTitle: 'Revancha: ¿con qué temas?',
+    startFresh: (n: number) =>
+      n === 0
+        ? 'Ya salieron todos'
+        : `Los que no salieron (${n === 1 ? 'queda 1' : `quedan ${n}`})`,
+    startAll: 'Mezclar todo de nuevo',
+    allPlayed: 'Ya salieron todos los temas: sumá más o mezclá todo.',
     needScreen: 'Falta abrir la Pantalla en la compu o la tele.',
     joinAt: 'Entrá con el código',
     scan: 'o escaneá el QR',
@@ -126,6 +133,9 @@ export const copy = {
     gameOver: '¡Terminó!',
     winner: (name: string) => `Ganó ${name}`,
     playAgain: 'Armar otra',
+    rematch: 'Revancha',
+    rematchHint: 'Misma sala, mismos jugadores y mismos temas. Los puntos vuelven a cero.',
+    rematchWait: 'Si hay revancha, arranca acá mismo.',
     you: 'vos',
     secondsLeft: (n: number) => `${n} s`,
     nextSong: 'Se viene la próxima…',

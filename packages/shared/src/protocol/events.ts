@@ -65,7 +65,8 @@ export const clientSchemas = {
   'audio:ready': z.object({ unlocked: z.boolean() }),
   'audio:loaded': z.object({ round: z.number().int().min(1) }),
   'time:ping': z.object({ t0: z.number() }),
-  'host:start': z.object({}).optional(),
+  'host:start': z.object({ skipPlayed: z.boolean().optional() }).optional(),
+  'host:rematch': z.object({}).optional(),
   'host:pause': z.object({}).optional(),
   'host:resume': z.object({}).optional(),
   'host:skip': z.object({}).optional(),
@@ -113,7 +114,8 @@ export interface ClientToServerEvents {
   'audio:ready': (p: ClientPayload<'audio:ready'>) => void;
   'audio:loaded': (p: ClientPayload<'audio:loaded'>) => void;
   'time:ping': (p: ClientPayload<'time:ping'>, ack: Ack<PingAck>) => void;
-  'host:start': (p?: object, ack?: Ack<SimpleAck>) => void;
+  'host:start': (p?: ClientPayload<'host:start'>, ack?: Ack<SimpleAck>) => void;
+  'host:rematch': (p?: object, ack?: Ack<SimpleAck>) => void;
   'host:pause': (p?: object, ack?: Ack<SimpleAck>) => void;
   'host:resume': (p?: object, ack?: Ack<SimpleAck>) => void;
   'host:skip': (p?: object, ack?: Ack<SimpleAck>) => void;

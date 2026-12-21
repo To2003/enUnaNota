@@ -95,6 +95,8 @@ export interface EnginePublicState {
   reveal: PublicReveal | null;
   standings: Standing[] | null;
   trackCount: number;
+  /** Tracks of the pool already heard in earlier matches of this room (ADR-011). */
+  playedTrackCount: number;
   settings: MatchSettings;
 }
 

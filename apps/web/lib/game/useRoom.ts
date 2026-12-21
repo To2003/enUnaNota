@@ -122,7 +122,9 @@ export function useRoom(code: string, role: 'player' | 'screen') {
       addTracks: (deezerIds: number[]) =>
         getSocket().socket.timeout(15000).emitWithAck('room:add_tracks', { deezerIds }),
       host: {
-        start: () => getSocket().socket.timeout(5000).emitWithAck('host:start', {}),
+        start: (skipPlayed = false) =>
+          getSocket().socket.timeout(5000).emitWithAck('host:start', { skipPlayed }),
+        rematch: () => getSocket().socket.timeout(5000).emitWithAck('host:rematch', {}),
         pause: () => getSocket().socket.emit('host:pause', {}),
         resume: () => getSocket().socket.emit('host:resume', {}),
         skip: () => getSocket().socket.emit('host:skip', {}),

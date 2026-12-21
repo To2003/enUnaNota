@@ -136,5 +136,23 @@ test('screen + 3 players play a full match (hum, vote, wrong answer, skip)', asy
   await screen.waitForTimeout(1500);
   await shot(screen, '14-screen-podium');
   await shot(juli, '15-player-podium');
+  await expect(juli.getByText('Si hay revancha, arranca acá mismo.')).toBeVisible();
+
+  // --- Rematch in the same room, only with the songs that did not play (ADR-011)
+  await screen.getByRole('button', { name: 'Revancha' }).click();
+  await expect(screen.getByText('Revancha: ¿con qué temas?')).toBeVisible();
+  await expect(screen.getByText('3 jugadores')).toBeVisible();
+  const fresh = screen.getByRole('button', {
+    name: `Los que no salieron (quedan ${links.length - 3})`,
+  });
+  await expect(fresh).toBeEnabled();
+  await expect(screen.getByRole('button', { name: 'Mezclar todo de nuevo' })).toBeEnabled();
+  await expect(juli.getByText('Esperando que arranque la partida…')).toBeVisible();
+  await shot(screen, '16-screen-rematch-lobby');
+  await fresh.click();
+  await expect(buzzer(juli)).toBeVisible({ timeout: 20_000 });
+  await expect(screen.getByText(`Canción 1 de ${Math.min(3, links.length - 3)}`)).toBeVisible({
+    timeout: 20_000,
+  });
   expect(consoleErrors, consoleErrors.join('\n')).toEqual([]);
 });

@@ -7,7 +7,6 @@ import { audio } from '@/lib/audio/engine';
 import { useGame } from '@/lib/game/store';
 import { useMomentFlash } from '@/lib/game/useMomentFlash';
 import type { useRoom } from '@/lib/game/useRoom';
-import { Button } from '@/components/ui/Button';
 import { Avatar } from './Avatar';
 import { Countdown } from './Countdown';
 import { HostControls } from './HostControls';
@@ -15,6 +14,7 @@ import { LevelPills } from './LevelPills';
 import { Podium } from './Podium';
 import { QrCode } from './QrCode';
 import { RevealCard } from './RevealCard';
+import { RematchButton, StartControls } from './StartControls';
 import { Standings } from './Standings';
 import { Visualizer } from './Visualizer';
 import { VoteBars } from './VoteBars';
@@ -207,6 +207,7 @@ function Stage({ s, isHost, actions }: { s: PublicRoomState; isHost: boolean; ac
       return (
         <div className="flex w-full max-w-5xl flex-col items-center gap-12">
           {s.standings && <Podium standings={s.standings} big />}
+          {isHost && <RematchButton rematch={actions.host.rematch} big />}
         </div>
       );
   }
@@ -223,7 +224,6 @@ function ScreenLobby({
 }) {
   const [origin, setOrigin] = useState('');
   useEffect(() => setOrigin(window.location.origin), []);
-  const [startError, setStartError] = useState<string | null>(null);
   const connected = s.players.filter((p) => p.connected).length;
   const joinUrl = `${origin}/p/${s.code}`;
   return (
@@ -278,26 +278,12 @@ function ScreenLobby({
         </ul>
         {s.players.length === 0 && <p className="text-2xl text-niebla">{copy.lobby.waitingHost}</p>}
         {isHost && (
-          <div className="flex items-center gap-4">
-            <Button
-              className="min-h-16 px-10 text-3xl"
-              disabled={connected < 2}
-              onClick={async () => {
-                setStartError(null);
-                try {
-                  const ack = await actions.host.start();
-                  if (!ack.ok) setStartError(ack.message);
-                } catch {
-                  setStartError(copy.errors.generic);
-                }
-              }}
-            >
-              {copy.lobby.start}
-            </Button>
-            <p className="text-xl text-niebla">
-              {startError ?? (connected < 2 ? copy.lobby.needPlayers : '')}
-            </p>
-          </div>
+          <StartControls
+            s={s}
+            start={actions.host.start}
+            blocker={connected < 1 ? copy.lobby.needPlayer : null}
+            big
+          />
         )}
       </div>
     </div>

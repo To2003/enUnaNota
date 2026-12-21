@@ -194,11 +194,6 @@ describe('room lifecycle', () => {
       ok: false,
       code: 'NOT_HOST',
     });
-    expect(await host.timeout(3000).emitWithAck('host:start', {})).toMatchObject({
-      ok: false,
-      code: 'NOT_ENOUGH_PLAYERS',
-    });
-
     // Players can add their own songs in the lobby (they get locked on them).
     expect(
       await p.timeout(5000).emitWithAck('room:add_tracks', { deezerIds: [FIXTURE_TRACKS[10]!.id] }),
@@ -280,6 +275,45 @@ describe('room lifecycle', () => {
       () => host.last()!.players.find((p) => p.id === tomi.playerId)?.connected === true,
     );
     expect(host.last()!.players).toHaveLength(2);
+  });
+
+  it('plays solo and rematches in the same room, with or without the songs heard (ADR-011)', async () => {
+    const { host, code } = await setupRoom(3);
+    const room = server.rooms.get(code)!;
+    const sola = await joinPlayer(code, 'Sola', 0);
+    expect(await host.timeout(3000).emitWithAck('host:start', {})).toEqual({ ok: true });
+    for (const round of [1, 2, 3]) {
+      await waitFor(() => host.last()?.round === round);
+      await host.timeout(3000).emitWithAck('host:skip', {});
+      await waitFor(() => host.last()?.phase === 'REVEAL');
+      await host.timeout(3000).emitWithAck('host:next', {});
+      await host.timeout(3000).emitWithAck('host:next', {});
+    }
+    await waitFor(() => host.last()?.phase === 'GAME_OVER');
+
+    expect(await sola.socket.timeout(3000).emitWithAck('host:rematch', {})).toMatchObject({
+      ok: false,
+      code: 'NOT_HOST',
+    });
+    expect(await host.timeout(3000).emitWithAck('host:rematch', {})).toEqual({ ok: true });
+    await waitFor(() => host.last()?.phase === 'LOBBY');
+    expect(host.last()).toMatchObject({ round: 0, trackCount: 3, playedTrackCount: 3 });
+    expect(host.last()!.players.map((p) => [p.id, p.score])).toEqual([[sola.playerId, 0]]);
+
+    // Every song was heard: only "mix everything" can start until someone adds more.
+    expect(await host.timeout(3000).emitWithAck('host:start', { skipPlayed: true })).toMatchObject({
+      ok: false,
+      code: 'NO_FRESH_TRACKS',
+    });
+    const fresh = FIXTURE_TRACKS[10]!.id;
+    expect(
+      await sola.socket.timeout(5000).emitWithAck('room:add_tracks', { deezerIds: [fresh] }),
+    ).toEqual({ ok: true });
+    await waitFor(() => host.last()?.trackCount === 4);
+    expect(await host.timeout(3000).emitWithAck('host:start', { skipPlayed: true })).toEqual({
+      ok: true,
+    });
+    expect(room.state.queue.map((t) => t.id)).toEqual([String(fresh)]);
   });
 
   it('needs a Screen in screen mode and never sends the title before the reveal', async () => {

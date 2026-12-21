@@ -6,6 +6,7 @@ import { levelDurations, mainTimer, publicTrack } from './engine';
 export function toPublicState(s: EngineState, _now: number): EnginePublicState {
   const r = s.round;
   const showLocks = r && s.phase !== 'GAME_OVER';
+  const playedIds = new Set(s.played);
   const timerId = mainTimer(s, s.paused?.from ?? s.phase);
   let vote: PublicVote | null = null;
   if (r?.vote && (s.phase === 'VOTING' || (s.phase === 'PAUSED' && s.paused?.from === 'VOTING'))) {
@@ -73,6 +74,7 @@ export function toPublicState(s: EngineState, _now: number): EnginePublicState {
         : null,
     standings: s.phase === 'GAME_OVER' ? s.standings : null,
     trackCount: s.pool.length,
+    playedTrackCount: s.pool.filter((t) => playedIds.has(t.id)).length,
     settings: s.settings,
   };
 }
