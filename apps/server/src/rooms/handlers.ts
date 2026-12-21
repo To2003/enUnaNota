@@ -251,7 +251,7 @@ export function registerGameHandlers(
       if (room && member) room.onAudioLoaded(member, round);
     });
 
-    on('host:start', (_p, ack) => {
+    on('host:start', (p, ack) => {
       const r = requireHost(ack);
       if (!r) return;
       const screens = [...r.members.values()].filter((m) => m.role === 'screen');
@@ -259,8 +259,13 @@ export function registerGameHandlers(
         socket.emit('error', errorPayload('NO_SCREEN'));
         return ack?.(ackError('NO_SCREEN'));
       }
-      hostAction(ack, (room) => room.dispatch({ type: 'START' }, socket));
+      hostAction(ack, (room) =>
+        room.dispatch({ type: 'START', skipPlayed: p?.skipPlayed ?? false }, socket),
+      );
     });
+    on('host:rematch', (_p, ack) =>
+      hostAction(ack, (r) => r.dispatch({ type: 'REMATCH' }, socket)),
+    );
     on('host:pause', (_p, ack) => hostAction(ack, (r) => r.dispatch({ type: 'PAUSE' }, socket)));
     on('host:resume', (_p, ack) => hostAction(ack, (r) => r.dispatch({ type: 'RESUME' }, socket)));
     on('host:skip', (_p, ack) => hostAction(ack, (r) => r.dispatch({ type: 'SKIP' }, socket)));

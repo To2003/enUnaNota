@@ -331,6 +331,7 @@ LOBBY ──start──► ROUND_INTRO ──► SNIPPET_PLAYING ──fin fragm
                      │                                   REVEAL ──revealMs──► SCOREBOARD
                      └───────────── quedan rondas ◄──────────── SCOREBOARD ──última──► GAME_OVER
 PAUSED: cualquier fase ↔ PAUSED (solo host; congela timers guardando el remanente)
+GAME_OVER ──rematch──► LOBBY (mismos jugadores y temas, puntos en cero; ADR-011)
 ```
 
 - Si todos los conectados no bloqueados = 0 → salta directo a REVEAL sin ganador.
@@ -441,7 +442,8 @@ Namespace `/game`. Todos los payloads definidos en `packages/shared/protocol` co
 | `audio:ready` | `{ unlocked: boolean }` | LOBBY | Marca dispositivo con sonido |
 | `audio:loaded` | `{ round }` | ROUND_INTRO | El server espera a la Pantalla (o 80% de jugadores en remoto) o máx 4 s |
 | `time:ping` | `{ t0 }` | cualquiera | Ack `{ t0, ts }` |
-| `host:start` | `{}` | LOBBY | ≥ 2 jugadores |
+| `host:start` | `{ skipPlayed? }` | LOBBY | ≥ 1 jugador conectado; `skipPlayed` deja afuera los temas que ya sonaron en la sala (ADR-011) |
+| `host:rematch` | `{}` | GAME_OVER | Revancha: vuelve al LOBBY con los mismos jugadores y temas, puntos en cero (ADR-011) |
 | `host:pause` / `host:resume` | `{}` | cualquiera / PAUSED | |
 | `host:skip` | `{}` | ronda activa | Revela sin puntos |
 | `host:kick` | `{ playerId }` | cualquiera | |
@@ -629,6 +631,7 @@ Trabajar **un hito a la vez**. Al cerrar cada uno: tests verdes, deploy de previ
 | ADR-008 | Matching: JW por tokens + cobertura mínima | `max(JW, tokenSetRatio)` puro | Aprobaba títulos parciales y parecidos-pero-distintos (`docs/adr/008-matching-adjustments.md`) |
 | ADR-009 | Aclaraciones del motor | — | Huecos del SPEC decididos en M1–M4 (`docs/adr/009-engine-clarifications.md`) |
 | ADR-010 | Volver a la sala sin duplicarse | `sessionStorage` sin otra vía de vuelta | Token en `localStorage` + volver por apodo (`docs/adr/010-rejoin-by-name.md`) |
+| ADR-011 | Revancha en la misma sala y sin mínimo de jugadores | Armar otra sala e importar de nuevo; mínimo 2 | Reimportar tarda; jugar de a uno sirve para probar y arrancar (`docs/adr/011-rematch-and-solo.md`) |
 
 ## 19. Preguntas abiertas / fuera de alcance
 - Nombre final y dominio.

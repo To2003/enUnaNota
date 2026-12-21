@@ -106,7 +106,7 @@
   2. Elige **modo**: Pantalla (default) o Remoto.
   3. Configura (con defaults): cantidad de canciones (10), duración del fragmento (1 nota ≈ 1 s), extensiones (1s→2s→4s→8s, on), "tu canción no la podés tocar" (on), penalidad por error (off), tiempo para responder (15 s), tiempo de voto (12 s), puntaje por velocidad (off).
   4. El sistema crea la sala en el server de juego con **código de 6 letras** y muestra QR + link.
-  5. Lobby: ve quién entra en vivo; con ≥ 2 jugadores habilita "Arrancar".
+  5. Lobby: ve quién entra en vivo; con al menos 1 jugador conectado habilita "Arrancar" (ADR-011).
 - **Alternativos:**
   - 3a. El pool tiene menos canciones que las pedidas → ajusta al máximo disponible y avisa.
   - 4a. Server dormido (Render) → pantalla "Despertando el server…" con reintentos.
@@ -163,6 +163,11 @@
 
 ### CU-24 — Terminar partida y guardar
 - **Flujo:** tras la última canción → podio animado → el server (con service role) inserta `matches`, `match_players`, `match_rounds` en una transacción (RPC) y actualiza `group_tracks.times_played`. Si falla, reintenta 3 veces y guarda en cola local del server.
+
+### CU-24b — Revancha
+- **Pre:** fase `GAME_OVER`; ser host.
+- **Flujo:** el host toca **"Revancha"** → la sala vuelve al lobby con los mismos jugadores, la misma ensalada y los puntos en cero (sin volver a importar). Al arrancar elige **"Los que no salieron (quedan N)"** o **"Mezclar todo de nuevo"** (ADR-011).
+- **Alternativos:** ya sonaron todos los temas → "Los que no salieron" queda deshabilitado hasta que alguien sume más; los que se fueron no vuelven y los desconectados pueden volver con su apodo.
 
 ### CU-25 — Tabla de posiciones del grupo
 - **Flujo:** pestaña "Tabla" del grupo con filtros **Histórica / Este mes**. Columnas: posición, jugador, puntos, partidas, victorias, % aciertos, tiempo de reacción promedio. Destacados: "Más rápido", "Rey del tarareo", "La que más subió".

@@ -56,6 +56,7 @@ export function createEngine(opts: {
     config,
     pool: dedupe(opts.tracks),
     queue: [],
+    played: [],
     players: [],
     round: null,
     history: [],
@@ -277,7 +278,9 @@ function handle(tx: Tx, a: EngineAction): void {
       s.settings = a.settings;
       return;
     case 'START':
-      return start(tx);
+      return start(tx, a.skipPlayed ?? false);
+    case 'REMATCH':
+      return rematch(tx);
     case 'AUDIO_LOADED': {
       const r = s.round;
       if (!r || r.index + 1 !== a.round) return;
@@ -362,12 +365,15 @@ function onTimer(tx: Tx, id: TimerId): void {
 
 // --- lifecycle -------------------------------------------------------------
 
-function start(tx: Tx): void {
+function start(tx: Tx, skipPlayed: boolean): void {
   const s = tx.s;
   if (s.phase !== 'LOBBY') return tx.error('WRONG_PHASE');
-  if (tx.connected().length < 2) return tx.error('NOT_ENOUGH_PLAYERS');
+  // ADR-011: no minimum beyond one connected player (solo games are allowed).
+  if (tx.connected().length < 1) return tx.error('NOT_ENOUGH_PLAYERS');
   if (!s.pool.length) return tx.error('NO_TRACKS');
-  const pool = [...s.pool];
+  const played = new Set(s.played);
+  const pool = skipPlayed ? s.pool.filter((t) => !played.has(t.id)) : [...s.pool];
+  if (!pool.length) return tx.error('NO_FRESH_TRACKS');
   if (s.config.shuffle) {
     for (let i = pool.length - 1; i > 0; i--) {
       const j = Math.floor(tx.rng() * (i + 1));
@@ -379,6 +385,28 @@ function start(tx: Tx): void {
   s.queue = pool.slice(0, Math.min(s.settings.songCount, pool.length));
   s.history = [];
   beginRound(tx, 0);
+}
+
+/** ADR-011: same room, same players and pool; scores, rounds and kicked-out players reset. */
+function rematch(tx: Tx): void {
+  const s = tx.s;
+  if (s.phase !== 'GAME_OVER') return tx.error('WRONG_PHASE');
+  const played = new Set(s.played);
+  for (const r of s.history) played.add(r.trackId);
+  s.played = [...played];
+  s.players = s.players
+    .filter((p) => !p.left)
+    .map((p) => ({
+      ...p,
+      score: 0,
+      stats: { correctTyped: 0, correctHum: 0, wrong: 0, reactions: [] },
+    }));
+  s.queue = [];
+  s.history = [];
+  s.round = null;
+  s.standings = null;
+  s.paused = null;
+  s.phase = 'LOBBY';
 }
 
 function beginRound(tx: Tx, index: number): void {
