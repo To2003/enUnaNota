@@ -1,0 +1,29 @@
+{
+  "name": "server",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "build": "tsup",
+    "start": "node dist/index.js",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "fixtures:record": "tsx scripts/record-fixtures.ts"
+  },
+  "dependencies": {
+    "@fastify/cors": "^11.4.3",
+    "@lasaco/shared": "workspace:*",
+    "bottleneck": "^2.19.5",
+    "fastify": "^5.12.10",
+    "lru-cache": "^11.6.3",
+    "pino": "^10.4.0",
+    "socket.io": "^4.8.4",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "socket.io-client": "^4.8.4",
+    "tsup": "^8.5.0",
+    "tsx": "^4.23.16"
+  }
+}

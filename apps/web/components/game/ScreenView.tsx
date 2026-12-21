@@ -1,0 +1,293 @@
+'use client';
+import { AnimatePresence, motion } from 'motion/react';
+import { useEffect, useState } from 'react';
+import type { PublicPlayer, PublicRoomState } from '@lasaco/shared';
+import { copy } from '@/lib/copy/es-AR';
+import { audio } from '@/lib/audio/engine';
+import { useGame } from '@/lib/game/store';
+import { useMomentFlash } from '@/lib/game/useMomentFlash';
+import type { useRoom } from '@/lib/game/useRoom';
+import { Button } from '@/components/ui/Button';
+import { Avatar } from './Avatar';
+import { Countdown } from './Countdown';
+import { HostControls } from './HostControls';
+import { LevelPills } from './LevelPills';
+import { Podium } from './Podium';
+import { QrCode } from './QrCode';
+import { RevealCard } from './RevealCard';
+import { Standings } from './Standings';
+import { Visualizer } from './Visualizer';
+import { VoteBars } from './VoteBars';
+
+type Actions = ReturnType<typeof useRoom>['actions'];
+
+function player(s: PublicRoomState, id: string | null | undefined): PublicPlayer | undefined {
+  return s.players.find((p) => p.id === id);
+}
+
+/** Synthesized SFX on the screen only (the screen is where the sound lives). */
+function useScreenSfx() {
+  const moment = useGame((g) => g.moment);
+  useEffect(() => {
+    if (!moment) return;
+    if (moment.type === 'buzz:won') audio.sfx('buzz');
+    if (moment.type === 'answer:typed_result') {
+      if (moment.payload.verdict === 'correct') audio.sfx('correct');
+      if (moment.payload.verdict === 'wrong') audio.sfx('wrong');
+    }
+    if (moment.type === 'vote:result') audio.sfx(moment.payload.approved ? 'correct' : 'wrong');
+  }, [moment]);
+  const phase = useGame((g) => g.snapshot?.phase);
+  useEffect(() => {
+    if (phase === 'GAME_OVER') audio.sfx('podium');
+  }, [phase]);
+}
+
+export function ScreenView({ actions }: { actions: Actions }) {
+  const s = useGame((g) => g.snapshot);
+  const isHost = useGame((g) => g.isHost);
+  const flash = useMomentFlash(3200);
+  useScreenSfx();
+  if (!s) return null;
+  const wrongFlash =
+    flash?.type === 'answer:typed_result' && flash.payload.verdict === 'wrong'
+      ? flash.payload
+      : null;
+  const voteFlash = flash?.type === 'vote:result' ? flash.payload : null;
+
+  return (
+    <main className="relative flex min-h-dvh flex-col px-8 py-6 md:px-14">
+      <header className="flex items-center justify-between">
+        <span className="font-display text-3xl font-extrabold">
+          La<span className="text-rosa">Saco</span>
+        </span>
+        <div className="flex items-center gap-6 font-display text-2xl font-bold text-niebla">
+          {s.phase !== 'LOBBY' && s.round > 0 && (
+            <span className="tabular-nums">{copy.game.round(s.round, s.totalRounds)}</span>
+          )}
+          <span className="tracking-[0.2em] text-humo">{s.code}</span>
+        </div>
+      </header>
+
+      <section className="flex flex-1 items-center justify-center py-6">
+        <Stage s={s} isHost={isHost} actions={actions} />
+      </section>
+
+      <div
+        className="pointer-events-none fixed inset-x-0 bottom-24 flex justify-center px-6"
+        aria-live="assertive"
+      >
+        <AnimatePresence>
+          {(wrongFlash || voteFlash) && (
+            <motion.p
+              key={flash?.id}
+              initial={{ opacity: 0, y: 20, scale: 0.96 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0 }}
+              className={`rounded-3xl px-8 py-4 font-display text-4xl font-extrabold ${
+                voteFlash?.approved ? 'bg-lima text-noche' : 'bg-rojo text-white'
+              }`}
+            >
+              {wrongFlash
+                ? copy.game.wrongAnswer(player(s, wrongFlash.playerId)?.name ?? '', wrongFlash.text)
+                : voteFlash?.approved
+                  ? copy.game.approved
+                  : copy.game.rejected}
+            </motion.p>
+          )}
+        </AnimatePresence>
+      </div>
+
+      {isHost && <HostControls phase={s.phase} host={actions.host} className="justify-end" />}
+    </main>
+  );
+}
+
+function Stage({ s, isHost, actions }: { s: PublicRoomState; isHost: boolean; actions: Actions }) {
+  switch (s.phase) {
+    case 'LOBBY':
+      return <ScreenLobby s={s} isHost={isHost} actions={actions} />;
+    case 'ROUND_INTRO':
+      return (
+        <motion.div
+          key={`intro-${s.round}`}
+          initial={{ opacity: 0, scale: 0.9 }}
+          animate={{ opacity: 1, scale: 1 }}
+          className="text-center"
+        >
+          <p className="font-display text-3xl font-bold text-niebla">{copy.game.nextSong}</p>
+          <h1 className="font-display text-[10rem] font-extrabold leading-none tabular-nums">
+            {s.round}
+            <span className="text-5xl text-niebla">/{s.totalRounds}</span>
+          </h1>
+        </motion.div>
+      );
+    case 'SNIPPET_PLAYING':
+    case 'BUZZ_WAIT':
+      return (
+        <div className="flex w-full max-w-5xl flex-col items-center gap-10">
+          <LevelPills levelsMs={s.settings.snippetLevelsMs} level={s.level} big />
+          <Visualizer className="h-64 w-full" />
+          <p className="font-display text-4xl font-bold text-niebla">
+            {s.phase === 'BUZZ_WAIT' ? `${copy.game.buzz} ¿Quién la tiene?` : copy.game.listening}
+          </p>
+        </div>
+      );
+    case 'BUZZ_RESOLVING':
+    case 'ANSWERING': {
+      const w = player(s, s.buzzWinnerId);
+      return (
+        <motion.div
+          key={`buzz-${s.round}-${s.buzzWinnerId}`}
+          initial={{ scale: 0.6, opacity: 0 }}
+          animate={{ scale: 1, opacity: 1 }}
+          transition={{ type: 'spring', stiffness: 380, damping: 18 }}
+          className="flex flex-col items-center gap-8 text-center"
+        >
+          {w ? (
+            <>
+              <Avatar avatar={w.avatar} size="xl" />
+              <h1 className="font-display text-8xl font-extrabold leading-none">
+                {copy.game.buzzedBy(w.name)}
+              </h1>
+            </>
+          ) : (
+            <h1 className="font-display text-7xl font-extrabold">{copy.game.buzz}</h1>
+          )}
+          {s.phase === 'ANSWERING' && (
+            <Countdown deadlineAt={s.deadlineAt} totalMs={s.settings.answerTimeMs} size={120} />
+          )}
+        </motion.div>
+      );
+    }
+    case 'VOTING': {
+      const v = s.vote;
+      if (!v) return null;
+      const subject = player(s, v.subjectId);
+      return (
+        <div className="flex w-full max-w-4xl flex-col items-center gap-10 text-center">
+          <div className="flex items-center gap-6">
+            {subject && <Avatar avatar={subject.avatar} size="lg" />}
+            <h1 className="font-display text-6xl font-extrabold leading-tight">
+              {v.kind === 'hum'
+                ? copy.game.humming(subject?.name ?? '')
+                : copy.game.doubtful(subject?.name ?? '', v.typedText ?? '')}
+            </h1>
+          </div>
+          <VoteBars yes={v.yes} no={v.no} eligible={v.eligibleIds.length} big />
+          <Countdown deadlineAt={v.deadlineAt} totalMs={s.settings.voteTimeMs} size={100} />
+        </div>
+      );
+    }
+    case 'REVEAL':
+      return s.reveal ? (
+        <motion.div
+          initial={{ opacity: 0, y: 30 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="w-full max-w-6xl"
+        >
+          <RevealCard reveal={s.reveal} players={s.players} level={s.level} big />
+        </motion.div>
+      ) : null;
+    case 'SCOREBOARD':
+      return (
+        <div className="flex w-full max-w-3xl flex-col gap-6">
+          <h1 className="font-display text-6xl font-extrabold">{copy.game.scoreboard}</h1>
+          <Standings players={s.players} big limit={8} />
+        </div>
+      );
+    case 'PAUSED':
+      return (
+        <div className="text-center">
+          <h1 className="font-display text-8xl font-extrabold">{copy.game.paused}</h1>
+          <p className="mt-4 text-3xl text-niebla">{copy.game.pausedHint}</p>
+        </div>
+      );
+    case 'GAME_OVER':
+      return (
+        <div className="flex w-full max-w-5xl flex-col items-center gap-12">
+          {s.standings && <Podium standings={s.standings} big />}
+        </div>
+      );
+  }
+}
+
+function ScreenLobby({
+  s,
+  isHost,
+  actions,
+}: {
+  s: PublicRoomState;
+  isHost: boolean;
+  actions: Actions;
+}) {
+  const [origin, setOrigin] = useState('');
+  useEffect(() => setOrigin(window.location.origin), []);
+  const [startError, setStartError] = useState<string | null>(null);
+  const connected = s.players.filter((p) => p.connected).length;
+  const joinUrl = `${origin}/p/${s.code}`;
+  return (
+    <div className="grid w-full max-w-7xl items-center gap-14 md:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
+      <div className="flex flex-col items-center gap-5">
+        <p className="font-display text-3xl font-bold text-niebla">{copy.lobby.joinAt}</p>
+        <p className="font-display text-8xl font-extrabold tracking-[0.12em] md:text-9xl">
+          {s.code}
+        </p>
+        <p className="text-xl text-niebla">{copy.lobby.scan}</p>
+        {origin && <QrCode value={joinUrl} size={240} />}
+        <p className="text-lg text-niebla">
+          {origin.replace(/^https?:\/\//, '')}/p/{s.code}
+        </p>
+      </div>
+      <div className="flex flex-col gap-6">
+        <div className="flex items-baseline justify-between gap-4">
+          <h2 className="font-display text-5xl font-extrabold">
+            {copy.lobby.players(s.players.length)}
+          </h2>
+          <span className="text-2xl text-niebla">{copy.lobby.songs(s.trackCount)}</span>
+        </div>
+        <ul className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+          <AnimatePresence>
+            {s.players.map((p) => (
+              <motion.li
+                key={p.id}
+                layout
+                initial={{ opacity: 0, scale: 0.6 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.6 }}
+                transition={{ type: 'spring', stiffness: 400, damping: 22 }}
+                className="flex items-center gap-3 rounded-2xl bg-noche-2/80 px-4 py-3"
+              >
+                <Avatar avatar={p.avatar} size="md" dim={!p.connected} />
+                <span className="min-w-0 truncate text-2xl font-bold">{p.name}</span>
+              </motion.li>
+            ))}
+          </AnimatePresence>
+        </ul>
+        {s.players.length === 0 && <p className="text-2xl text-niebla">{copy.lobby.waitingHost}</p>}
+        {isHost && (
+          <div className="flex items-center gap-4">
+            <Button
+              className="min-h-16 px-10 text-3xl"
+              disabled={connected < 2}
+              onClick={async () => {
+                setStartError(null);
+                try {
+                  const ack = await actions.host.start();
+                  if (!ack.ok) setStartError(ack.message);
+                } catch {
+                  setStartError(copy.errors.generic);
+                }
+              }}
+            >
+              {copy.lobby.start}
+            </Button>
+            <p className="text-xl text-niebla">
+              {startError ?? (connected < 2 ? copy.lobby.needPlayers : '')}
+            </p>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

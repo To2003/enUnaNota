@@ -1,0 +1,13 @@
+{
+  "id": 1001,
+  "readable": true,
+  "title": "Despacito (Featuring Daddy Yankee)",
+  "title_short": "Despacito",
+  "isrc": "USUM71607007",
+  "link": "https://www.deezer.com/track/1001",
+  "duration": 229,
+  "preview": "https://cdnt-preview.dzcdn.net/api/1/1/a/b/c/0/abc.mp3?hdnea=exp=1766200000~hmac=00",
+  "artist": { "id": 4050205, "name": "Luis Fonsi" },
+  "album": { "id": 1, "title": "VIDA", "cover_medium": "https://e-cdns-images.dzcdn.net/images/cover/x/250x250-000000-80-0-0.jpg", "cover_big": "https://e-cdns-images.dzcdn.net/images/cover/x/500x500-000000-80-0-0.jpg" },
+  "type": "track"
+}

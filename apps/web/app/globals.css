@@ -1,0 +1,108 @@
+@import 'tailwindcss';
+
+@theme {
+  --color-noche: #140a24;
+  --color-noche-2: #1e1036;
+  --color-noche-3: #2b1a4a;
+  --color-humo: #ede6f7;
+  --color-niebla: #a898c4;
+  --color-violeta: #7c3aed;
+  --color-violeta-claro: #a78bfa;
+  --color-rosa: #ec4899;
+  --color-lima: #a3e635;
+  --color-rojo: #f43f5e;
+  --font-display: var(--font-bricolage), system-ui, sans-serif;
+  --font-sans: var(--font-atkinson), system-ui, sans-serif;
+  --ease-pop: cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@layer base {
+  html {
+    background: var(--color-noche);
+    color: var(--color-humo);
+    -webkit-tap-highlight-color: transparent;
+  }
+  body {
+    font-family: var(--font-sans);
+    min-height: 100dvh;
+    background:
+      radial-gradient(120% 60% at 50% -10%, rgb(124 58 237 / 0.28), transparent 60%),
+      var(--color-noche);
+    background-attachment: fixed;
+  }
+  :focus-visible {
+    outline: 3px solid var(--color-lima);
+    outline-offset: 3px;
+  }
+  ::selection {
+    background: var(--color-rosa);
+    color: white;
+  }
+}
+
+/* The buzzer: a chunky arcade button that physically sinks when pressed. */
+.buzzer {
+  --depth: 14px;
+  position: relative;
+  aspect-ratio: 1;
+  width: min(72vw, 22rem);
+  border-radius: 9999px;
+  background: radial-gradient(circle at 50% 30%, #ff7ac0 0%, var(--color-rosa) 45%, #b0186a 100%);
+  box-shadow:
+    0 var(--depth) 0 #6d0b40,
+    0 calc(var(--depth) + 18px) 40px rgb(236 72 153 / 0.35),
+    inset 0 -10px 24px rgb(0 0 0 / 0.25),
+    inset 0 8px 16px rgb(255 255 255 / 0.25);
+  transform: translateY(0);
+  transition:
+    transform 70ms ease-out,
+    box-shadow 70ms ease-out,
+    filter 200ms;
+  touch-action: manipulation;
+  user-select: none;
+}
+.buzzer[data-state='ready'] {
+  animation: buzzer-breathe 1.6s ease-in-out infinite;
+}
+.buzzer:active:not(:disabled),
+.buzzer[data-pressed='true'] {
+  transform: translateY(calc(var(--depth) - 3px));
+  box-shadow:
+    0 3px 0 #6d0b40,
+    0 8px 18px rgb(236 72 153 / 0.3),
+    inset 0 -6px 16px rgb(0 0 0 / 0.3),
+    inset 0 8px 16px rgb(255 255 255 / 0.2);
+}
+.buzzer:disabled {
+  background: radial-gradient(circle at 50% 30%, #5b4a78 0%, #3b2c56 60%, #2a1d40 100%);
+  box-shadow:
+    0 var(--depth) 0 #170d29,
+    inset 0 -10px 24px rgb(0 0 0 / 0.3);
+  cursor: not-allowed;
+}
+.buzzer[data-state='won'] {
+  background: radial-gradient(circle at 50% 30%, #d9ff8a 0%, var(--color-lima) 50%, #5f8f12 100%);
+  box-shadow:
+    0 var(--depth) 0 #3b5c06,
+    0 calc(var(--depth) + 18px) 50px rgb(163 230 53 / 0.45);
+}
+@keyframes buzzer-breathe {
+  0%,
+  100% {
+    filter: brightness(1);
+  }
+  50% {
+    filter: brightness(1.12);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .buzzer[data-state='ready'] {
+    animation: none;
+  }
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}

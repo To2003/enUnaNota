@@ -1,0 +1,41 @@
+{
+  "data": [
+    {
+      "id": 1001,
+      "readable": true,
+      "title": "Despacito (Featuring Daddy Yankee)",
+      "title_short": "Despacito",
+      "link": "https://www.deezer.com/track/1001",
+      "duration": 229,
+      "preview": "https://cdnt-preview.dzcdn.net/api/1/1/a/b/c/0/abc.mp3?hdnea=exp=1766200000~acl=/api/1/1/a/b/c/0/abc.mp3*~data=user_id=0,application_id=42~hmac=00",
+      "artist": { "id": 4050205, "name": "Luis Fonsi", "type": "artist" },
+      "album": { "id": 1, "title": "VIDA", "cover_medium": "https://e-cdns-images.dzcdn.net/images/cover/x/250x250-000000-80-0-0.jpg", "cover_big": "https://e-cdns-images.dzcdn.net/images/cover/x/500x500-000000-80-0-0.jpg" },
+      "type": "track"
+    },
+    {
+      "id": 1002,
+      "readable": true,
+      "title": "Despacito (Remix)",
+      "title_short": "Despacito",
+      "link": "https://www.deezer.com/track/1002",
+      "duration": 228,
+      "preview": "https://cdnt-preview.dzcdn.net/api/1/1/d/e/f/0/def.mp3?hdnea=exp=1766200000~hmac=00",
+      "artist": { "id": 4050205, "name": "Luis Fonsi", "type": "artist" },
+      "album": { "id": 2, "title": "Despacito (Remix)", "cover_medium": null },
+      "type": "track"
+    },
+    {
+      "id": 1003,
+      "readable": true,
+      "title": "Despacito",
+      "title_short": "Despacito",
+      "link": "https://www.deezer.com/track/1003",
+      "duration": 190,
+      "preview": "https://cdnt-preview.dzcdn.net/api/1/1/0/0/0/0/000.mp3",
+      "artist": { "id": 9, "name": "Karaoke Hits Band", "type": "artist" },
+      "album": { "id": 3, "title": "Karaoke 2017" },
+      "type": "track"
+    }
+  ],
+  "total": 3
+}
