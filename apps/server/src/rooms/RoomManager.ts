@@ -1,3 +1,4 @@
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { EngineConfig, EngineTrack, MatchSettings } from '@lasaco/shared';
 import type { AudioTokenStore } from '../music/audio';
 import { Room } from './Room';
@@ -16,18 +17,37 @@ export class RoomManager {
     private readonly tokens: AudioTokenStore,
     private readonly log: Logger,
     private readonly engineConfig: Partial<EngineConfig> = {},
+    private readonly secret: string = randomSecret(),
   ) {
     this.sweeper = setInterval(() => this.sweep(), 60_000);
     this.sweeper.unref();
   }
 
-  create(settings: MatchSettings, tracks: EngineTrack[]): Room | null {
+  /** The host token of a code is derived from it: it survives a restart (ADR-012). */
+  hostTokenFor(code: string): string {
+    return createHmac('sha256', this.secret)
+      .update(`host:${code}`)
+      .digest('base64url')
+      .slice(0, 32);
+  }
+
+  isHostToken(code: string, token: string): boolean {
+    const expected = Buffer.from(this.hostTokenFor(code));
+    const given = Buffer.from(token);
+    return expected.length === given.length && timingSafeEqual(expected, given);
+  }
+
+  /** `code`: rebuild a lost room under the same code (the caller checked the host token). */
+  create(settings: MatchSettings, tracks: EngineTrack[], code?: string): Room | null {
     if (this.rooms.size >= MAX_ROOMS) this.sweep();
     if (this.rooms.size >= MAX_ROOMS) return null;
-    let code = randomRoomCode();
-    while (this.rooms.has(code)) code = randomRoomCode();
+    if (!code || this.rooms.has(code)) {
+      code = randomRoomCode();
+      while (this.rooms.has(code)) code = randomRoomCode();
+    }
     const room = new Room(
       code,
+      this.hostTokenFor(code),
       settings,
       tracks,
       this.ns,
@@ -60,4 +80,8 @@ export class RoomManager {
     for (const room of this.rooms.values()) room.destroy();
     this.rooms.clear();
   }
+}
+
+function randomSecret() {
+  return randomBytes(32).toString('hex');
 }

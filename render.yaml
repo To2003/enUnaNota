@@ -4,6 +4,7 @@ services:
     name: lasaco-server
     runtime: node
     plan: free
+    branch: main
     rootDir: .
     buildCommand: corepack enable && pnpm install --frozen-lockfile && pnpm -F server build
     startCommand: pnpm -F server start
@@ -13,3 +14,5 @@ services:
         value: '22'
       - key: ALLOWED_ORIGINS
         sync: false # e.g. https://lasaco.vercel.app,http://localhost:3000
+      - key: ROOM_SECRET
+        generateValue: true # ADR-012: rebuild rooms after a restart

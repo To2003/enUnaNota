@@ -454,7 +454,7 @@ Namespace `/game`. Todos los payloads definidos en `packages/shared/protocol` co
 | `vote:cast` | `{ value: 'yes'\|'no' }` | VOTING (elegibles) | Cambiable hasta cerrar |
 | `room:add_tracks` | `{ deezerIds }` | LOBBY (jugadores) | M4: cada jugador suma sus temas; quedan a su nombre (`ownSongsLocked`). Máx. 50 por jugador |
 
-`room:create` acepta además `source: {type:'tracks', deezerIds}` (lo usa la partida rápida después de confirmar los "¿Es esta?" en `/resolve`). `room:join` lleva `playerToken?` y `hostToken?` en el payload (en vez del handshake).
+`room:create` acepta `restore: { code, hostToken }` para rearmar con el mismo código una sala perdida en un reinicio del server (ADR-012). Acepta además `source: {type:'tracks', deezerIds}` (lo usa la partida rápida después de confirmar los "¿Es esta?" en `/resolve`). `room:join` lleva `playerToken?` y `hostToken?` en el payload (en vez del handshake).
 
 ### 11.2 Server → Cliente
 
@@ -482,7 +482,8 @@ Namespace `/game`. Todos los payloads definidos en `packages/shared/protocol` co
 ### 11.3 Reconexión
 - `playerToken` (opaco, en `localStorage` por sala; ADR-010) → al reconectar `room:join` con el mismo token recupera el lugar.
 - Sin token, el mismo apodo de un jugador **desconectado** recupera su lugar y su puntaje, también a mitad de partida; si el apodo está conectado → `NAME_TAKEN` (ADR-010).
-- Salas viven en memoria; si el server se reinicia, las partidas en curso se pierden (aceptado en free tier; se avisa "Se reinició el server, armá otra partida").
+- Salas viven en memoria; si el server se reinicia, la partida en curso se pierde (aceptado en free tier hasta M5/M6).
+- **Reinicio del server** (las salas viven en memoria): el `hostToken` es un HMAC del código con `ROOM_SECRET`, así que el host puede rearmar la sala con el mismo código y los mismos temas; el resto de los dispositivos reintenta y vuelve a entrar solo por apodo (ADR-012).
 - Sala sin conexiones por 10 min → se destruye.
 
 ---
@@ -632,6 +633,7 @@ Trabajar **un hito a la vez**. Al cerrar cada uno: tests verdes, deploy de previ
 | ADR-009 | Aclaraciones del motor | — | Huecos del SPEC decididos en M1–M4 (`docs/adr/009-engine-clarifications.md`) |
 | ADR-010 | Volver a la sala sin duplicarse | `sessionStorage` sin otra vía de vuelta | Token en `localStorage` + volver por apodo (`docs/adr/010-rejoin-by-name.md`) |
 | ADR-011 | Revancha en la misma sala y sin mínimo de jugadores | Armar otra sala e importar de nuevo; mínimo 2 | Reimportar tarda; jugar de a uno sirve para probar y arrancar (`docs/adr/011-rematch-and-solo.md`) |
+| ADR-012 | Rearmar la sala después de un reinicio del server | Persistir salas en la base (M5/M6); perder la sala | `hostToken` firmado con `ROOM_SECRET` + receta en el navegador del host (`docs/adr/012-rebuild-room-after-restart.md`) |
 
 ## 19. Preguntas abiertas / fuera de alcance
 - Nombre final y dominio.

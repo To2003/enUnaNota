@@ -35,7 +35,6 @@ export interface Member {
  */
 export class Room {
   state: EngineState;
-  readonly hostToken = randomToken();
   readonly members = new Map<string, Member>();
   private readonly playerTokens = new Map<string, string>(); // token → playerId
   readonly kicked = new Set<string>();
@@ -49,6 +48,7 @@ export class Room {
 
   constructor(
     readonly code: string,
+    readonly hostToken: string,
     settings: MatchSettings,
     tracks: EngineTrack[],
     private readonly ns: GameNamespace,

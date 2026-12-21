@@ -149,6 +149,15 @@ export const copy = {
     kick: 'Sacar',
     kickConfirm: (name: string) => `¿Sacar a ${name} de la partida?`,
   },
+  lost: {
+    title: 'Se reinició el server y se cortó la partida 😵',
+    rebuild: (n: number) => `Rearmar la sala con los mismos ${n} temas`,
+    rebuilding: 'Rearmando…',
+    hostHint:
+      'Los jugadores vuelven a entrar solos con el mismo código. Los puntos arrancan de cero.',
+    waiting: 'Bancá: cuando quien armó la partida la rearme, volvés a entrar solo.',
+    newCode: 'Si te pasan otro código, entrá desde el inicio.',
+  },
   errors: {
     roomNotFound: 'No encontramos esa sala, fijate el código.',
     generic: 'Algo salió mal, probá de nuevo.',

@@ -7,19 +7,22 @@ import { storage } from '@/lib/game/storage';
 import { errorIsFatal, useRoom } from '@/lib/game/useRoom';
 import { useHydrated } from '@/lib/game/useHydrated';
 import { JoinForm } from '@/components/game/JoinForm';
+import { RoomLost } from '@/components/game/RoomLost';
 import { PlayerView } from '@/components/game/PlayerView';
 import { ServerStatus } from '@/components/ui/ServerStatus';
 
 export default function PlayerPage() {
   const params = useParams<{ code: string }>();
   const code = (params.code ?? '').toUpperCase();
-  const { join, actions } = useRoom(code, 'player');
+  const { join, actions, retryNow } = useRoom(code, 'player');
   const status = useGame((s) => s.status);
   const error = useGame((s) => s.error);
   const connected = useGame((s) => s.connected);
   const hydrated = useHydrated();
 
   if (!hydrated) return null;
+
+  if (status === 'lost') return <RoomLost code={code} role="player" onRebuilt={retryNow} />;
 
   if (status === 'error' && errorIsFatal(error?.code)) {
     return (

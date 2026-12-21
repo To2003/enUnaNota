@@ -65,6 +65,7 @@ SUPABASE_SERVICE_ROLE_KEY=
 SUPABASE_JWT_SECRET=
 ALLOWED_ORIGINS=http://localhost:3000
 PORT=4000
+ROOM_SECRET=            # firma los hostToken: rearmar salas tras un reinicio (ADR-012)
 ```
 
 ## Skills del proyecto (`.claude/skills/`)
