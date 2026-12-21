@@ -3,7 +3,8 @@ export const ERROR_MESSAGES = {
   BAD_PAYLOAD: 'Algo mandaste mal, recargá',
   ROOM_NOT_FOUND: 'No encontramos esa sala, fijate el código',
   ROOM_FULL: 'La sala está llena (máximo 12)',
-  GAME_IN_PROGRESS: 'La partida ya arrancó, esperá a la próxima',
+  GAME_IN_PROGRESS:
+    'La partida ya arrancó. Si estabas jugando, entrá con el mismo apodo que usaste.',
   NOT_IN_ROOM: 'No estás en ninguna sala',
   NOT_HOST: 'Eso lo puede hacer solo quien armó la partida',
   WRONG_PHASE: 'Ahora no se puede hacer eso',
@@ -18,6 +19,8 @@ export const ERROR_MESSAGES = {
   KICKED: 'Te sacaron de esta partida',
   REPLACED: 'Abriste la partida en otra pestaña',
   BAD_NAME: 'Che, elegí otro apodo',
+  NAME_TAKEN:
+    'Ya hay alguien conectado con ese apodo. Si sos vos, esperá unos segundos y probá de nuevo.',
   RESOLVE_FAILED: 'No pudimos buscar esas canciones, probá de nuevo',
   SERVER_RESTARTED: 'Se reinició el server, armá otra partida',
 } as const;

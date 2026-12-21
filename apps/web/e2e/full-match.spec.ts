@@ -78,7 +78,11 @@ test('screen + 3 players play a full match (hum, vote, wrong answer, skip)', asy
   // --- Players join (CU-05), one of them on an iPhone viewport
   const juli = await newPlayer(browser, code, 'Juli', true);
   const tomi = await newPlayer(browser, code, 'Tomi');
-  const caro = await newPlayer(browser, code, 'Caro');
+  let caro = await newPlayer(browser, code, 'Caro');
+  await expect(screen.getByText('3 jugadores')).toBeVisible();
+  // Caro closes everything and comes back from a fresh browser: same player, no duplicate.
+  await caro.context().close();
+  caro = await newPlayer(browser, code, 'Caro');
   await expect(screen.getByText('3 jugadores')).toBeVisible();
   await expect(screen.getByText(`${links.length} canciones en la ensalada`)).toBeVisible();
   await shot(screen, '03-screen-lobby');
