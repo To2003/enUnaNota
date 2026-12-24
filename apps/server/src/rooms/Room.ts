@@ -142,6 +142,9 @@ export class Room {
     const deezerId = Number(trackId);
     const totalRounds = this.state.queue.length;
     const players = new Set(this.audioMembers().map((m) => m.socket.id));
+    // A round can be prepared again with another song (ADR-014): wait for the new load.
+    for (const m of this.members.values())
+      m.audioLoadedRound = Math.min(m.audioLoadedRound, round - 1);
     for (const m of this.members.values()) {
       if (players.has(m.socket.id) && Number.isFinite(deezerId)) {
         m.socket.emit('round:intro', {

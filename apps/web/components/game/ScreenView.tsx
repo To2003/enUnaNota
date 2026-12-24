@@ -13,7 +13,9 @@ import { HostControls } from './HostControls';
 import { LevelPills } from './LevelPills';
 import { Podium } from './Podium';
 import { QrCode } from './QrCode';
+import { ReadyBar } from './ReadyBar';
 import { RevealCard } from './RevealCard';
+import { TrackCard } from './TrackCard';
 import { RematchButton, StartControls } from './StartControls';
 import { Standings } from './Standings';
 import { Visualizer } from './Visualizer';
@@ -54,6 +56,7 @@ export function ScreenView({ actions }: { actions: Actions }) {
       ? flash.payload
       : null;
   const voteFlash = flash?.type === 'vote:result' ? flash.payload : null;
+  const fakeHum = voteFlash?.kind === 'hum_confirm' && !voteFlash.approved;
 
   return (
     <main className="relative flex min-h-dvh flex-col px-8 py-6 md:px-14">
@@ -90,9 +93,11 @@ export function ScreenView({ actions }: { actions: Actions }) {
             >
               {wrongFlash
                 ? copy.game.wrongAnswer(player(s, wrongFlash.playerId)?.name ?? '', wrongFlash.text)
-                : voteFlash?.approved
-                  ? copy.game.approved
-                  : copy.game.rejected}
+                : fakeHum
+                  ? copy.game.humFake(player(s, voteFlash.subjectId)?.name ?? '')
+                  : voteFlash?.approved
+                    ? copy.game.approved
+                    : copy.game.rejected}
             </motion.p>
           )}
         </AnimatePresence>
@@ -171,9 +176,12 @@ function Stage({ s, isHost, actions }: { s: PublicRoomState; isHost: boolean; ac
             <h1 className="font-display text-6xl font-extrabold leading-tight">
               {v.kind === 'hum'
                 ? copy.game.humming(subject?.name ?? '')
-                : copy.game.doubtful(subject?.name ?? '', v.typedText ?? '')}
+                : v.kind === 'hum_confirm'
+                  ? copy.game.humConfirm(subject?.name ?? '')
+                  : copy.game.doubtful(subject?.name ?? '', v.typedText ?? '')}
             </h1>
           </div>
+          {v.answer && <TrackCard track={v.answer} big />}
           <VoteBars yes={v.yes} no={v.no} eligible={v.eligibleIds.length} big />
           <Countdown deadlineAt={v.deadlineAt} totalMs={s.settings.voteTimeMs} size={100} />
         </div>
@@ -187,6 +195,9 @@ function Stage({ s, isHost, actions }: { s: PublicRoomState; isHost: boolean; ac
           className="w-full max-w-6xl"
         >
           <RevealCard reveal={s.reveal} players={s.players} level={s.level} big />
+          <div className="mt-12">
+            <ReadyBar s={s} big />
+          </div>
         </motion.div>
       ) : null;
     case 'SCOREBOARD':

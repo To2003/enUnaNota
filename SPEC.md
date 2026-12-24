@@ -46,7 +46,8 @@ Juego web multijugador estilo **"En una nota"**: suena un fragmento de una canci
 2. Suena el **fragmento nivel 1**.
 3. El pulsador se habilita **cuando empieza a sonar** el fragmento.
 4. Si alguien toca → el audio se corta en todos y el ganador del toque responde (**escribiendo** o **"La tarareo"**).
-5. Correcta → suma puntos y se revela. Incorrecta → el jugador queda bloqueado en esta ronda, se repite el fragmento del nivel actual y se reabre el pulsador para los demás.
+5. Correcta → suma puntos y se revela. Incorrecta → el jugador queda bloqueado en esta ronda, se repite el fragmento del nivel actual y se reabre el pulsador para los demás. Tarareo aprobado → se muestra la canción y el grupo confirma que era esa; si dice que no, quien tarareó pierde 1 punto y se juega la misma ronda con otra canción, sin él (ADR-014).
+8. En el reveal, cada jugador toca **"Seguimos"**; cuando lo tocaron todos los conectados (o el host toca "Siguiente") se pasa a la tabla y a la próxima (ADR-014).
 6. Si nadie toca durante `extendAfterMs` (5 s) tras terminar el fragmento → sube de nivel.
 7. Pasado el último nivel + `giveUpAfterMs` (8 s) sin aciertos → "Nadie la sacó", se revela sin puntos.
 
@@ -68,12 +69,13 @@ Juego web multijugador estilo **"En una nota"**: suena un fragmento de una canci
 | `giveUpAfterMs` | int | 8000 | 3000–20000 |
 | `allowTyping` | bool | true | — |
 | `allowHumming` | bool | true | al menos uno de los dos en true |
-| `revealMs` | int | 6000 | 3000–15000 |
+| `revealMs` | int | 6000 | 3000–15000 (sin uso desde ADR-014: el reveal espera el "Seguimos" de todos) |
 
 ### 3.3 Puntaje
 - Acierto: `pointsByLevel[nivelActual]` (+1 si `speedBonus` y reacción < 1500 ms).
 - Error: `-wrongPenalty` (el total nunca baja de 0).
-- Tarareo aprobado: mismos puntos que escrita.
+- Tarareo aprobado y confirmado: mismos puntos que escrita.
+- Tarareo rechazado en la confirmación: **-1** fijo (el total nunca baja de 0), ADR-014.
 - Empates al final: gana el de **menor reacción promedio en aciertos**; si persiste, comparten puesto.
 
 ### 3.4 Bloqueos
@@ -325,10 +327,13 @@ LOBBY ──start──► ROUND_INTRO ──► SNIPPET_PLAYING ──fin fragm
                      │               │   │            (0.60–0.85) ─► VOTING
                      │               │   └─hum──────────────────────► VOTING
                      │               └─timeout / <0.60 ─► (bloquear) SNIPPET_PLAYING (mismo nivel)
-                     │                                   VOTING ─aprobado─► REVEAL
+                     │                                   VOTING ─aprobado (dudosa)─► REVEAL
+                     │                                          ─aprobado (tarareo)─► VOTING hum_confirm (se muestra la canción)
                      │                                          ─rechazado (tarareo)─► (bloquear) SNIPPET_PLAYING
                      │                                          ─rechazado (dudosa)──► REVEAL sin puntos
-                     │                                   REVEAL ──revealMs──► SCOREBOARD
+                     │                                   VOTING hum_confirm ─sí─► REVEAL
+                     ├──── misma ronda, otra canción ◄───────────────────────── ─no─ (-1, bloqueado)
+                     │                                   REVEAL ──todos "Seguimos" / host:next──► SCOREBOARD
                      └───────────── quedan rondas ◄──────────── SCOREBOARD ──última──► GAME_OVER
 PAUSED: cualquier fase ↔ PAUSED (solo host; congela timers guardando el remanente)
 GAME_OVER ──rematch──► LOBBY (mismos jugadores y temas, puntos en cero; ADR-011)
@@ -336,12 +341,14 @@ GAME_OVER ──rematch──► LOBBY (mismos jugadores y temas, puntos en cero
 
 - Si todos los conectados no bloqueados = 0 → salta directo a REVEAL sin ganador.
 - **Voto por respuesta dudosa:** para poder juzgar, se muestra lo escrito **y la respuesta real**. Por eso, si se rechaza, la canción "se quemó": va a REVEAL **sin puntos** (no vuelve a SNIPPET_PLAYING). El rechazo de un **tarareo** sí vuelve a SNIPPET_PLAYING, porque la respuesta no se mostró.
+- **Confirmación del tarareo (ADR-014):** un tarareo aprobado abre un segundo voto (`hum_confirm`) con la canción a la vista y sonando. Sí (o empate al vencer) → puntos y REVEAL. No → -1 para quien tarareó, la canción se quema y la misma ronda se juega con otra canción de la ensalada, con él bloqueado (`hum_fake`). Sin canciones de reemplazo → REVEAL sin ganador.
+- **"Seguimos" (ADR-014):** REVEAL no tiene timer; pasa a SCOREBOARD cuando todos los jugadores conectados mandaron `round:ready` (los desconectados no cuentan) o con `host:next`.
 - `ROUND_INTRO` (2.5 s): "Canción 4 de 10", precarga de audio en dispositivos que reproducen.
 - Casos borde resueltos (toques tempranos, votación sin votantes, pausa, expulsados, etc.): ver ADR-009.
 - El motor emite efectos tipo: `{type:'schedule', id:'extend', inMs:5000}`, `{type:'cancel', id:'answer'}`, `{type:'broadcast', event, payload}`, `{type:'play', level, startAtServerMs}`, `{type:'persist'}`.
 
 ### 7.1 Estado público vs privado
-- `PublicRoomState` (lo que se emite): fase, ronda N/M, nivel, jugadores (id, nombre, avatar, puntos, conectado, bloqueado), buzzWinnerId, deadlines (en hora de server), conteo de votos (sin quién votó qué hasta cerrar), y en REVEAL el track.
+- `PublicRoomState` (lo que se emite): fase, ronda N/M, nivel, jugadores (id, nombre, avatar, puntos, conectado, bloqueado), buzzWinnerId, deadlines (en hora de server), conteo de votos (sin quién votó qué hasta cerrar), en REVEAL el track y `readyIds` (quiénes tocaron "Seguimos").
 - `PrivateRoomState` (solo server): track actual con título, cola de tracks, tokens de audio, respuestas.
 
 ---
@@ -455,6 +462,7 @@ Namespace `/game`. Todos los payloads definidos en `packages/shared/protocol` co
 | `answer:typed` | `{ text }` (1–80 chars) | ANSWERING (solo ganador) | |
 | `answer:hum` | `{}` | ANSWERING (solo ganador) | |
 | `vote:cast` | `{ value: 'yes'\|'no' }` | VOTING (elegibles) | Cambiable hasta cerrar |
+| `round:ready` | `{}` | REVEAL (jugadores) | "Seguimos": cuando lo mandan todos los conectados, pasa a la tabla (ADR-014) |
 | `room:add_tracks` | `{ deezerIds }` | LOBBY (jugadores) | M4: cada jugador suma sus temas; quedan a su nombre (`ownSongsLocked`). Máx. 50 por jugador |
 
 `room:create` acepta `restore: { code, hostToken }` para rearmar con el mismo código una sala perdida en un reinicio del server (ADR-012). Acepta además `source: {type:'tracks', deezerIds}` (lo usa la partida rápida después de confirmar los "¿Es esta?" en `/resolve`). `room:join` lleva `playerToken?` y `hostToken?` en el payload (en vez del handshake).
@@ -472,9 +480,9 @@ Namespace `/game`. Todos los payloads definidos en `packages/shared/protocol` co
 | `buzz:open` | `{ lockedPlayerIds }` |
 | `buzz:won` | `{ playerId, reactionMs }` |
 | `answer:typed_result` | `{ playerId, verdict: 'correct'\|'wrong'\|'doubtful', text }` |
-| `vote:open` | `{ kind: 'hum'\|'doubtful', subjectId, eligibleIds, deadlineAt, typedText?, answer? }` (`typedText` y `answer` solo en `doubtful`) |
+| `vote:open` | `{ kind: 'hum'\|'doubtful'\|'hum_confirm', subjectId, eligibleIds, deadlineAt, typedText?, answer? }` (`typedText` solo en `doubtful`; `answer` en `doubtful` y `hum_confirm`, ADR-014) |
 | `vote:update` | `{ yes, no, eligible }` |
-| `vote:result` | `{ approved, yes, no }` |
+| `vote:result` | `{ approved, yes, no, kind, subjectId }` |
 | `round:reveal` | `{ track: {title, artist, cover, deezerUrl}, addedBy?, winnerId?, method, pointsAwarded, scores }` |
 | `game:over` | `{ podium, scores, matchId? }` |
 | `error` | `{ code, message }` (mensajes en rioplatense) |
@@ -638,6 +646,7 @@ Trabajar **un hito a la vez**. Al cerrar cada uno: tests verdes, deploy de previ
 | ADR-011 | Revancha en la misma sala y sin mínimo de jugadores | Armar otra sala e importar de nuevo; mínimo 2 | Reimportar tarda; jugar de a uno sirve para probar y arrancar (`docs/adr/011-rematch-and-solo.md`) |
 | ADR-012 | Rearmar la sala después de un reinicio del server | Persistir salas en la base (M5/M6); perder la sala | `hostToken` firmado con `ROOM_SECRET` + receta en el navegador del host (`docs/adr/012-rebuild-room-after-restart.md`) |
 | ADR-013 | Playlists y álbumes de Spotify desde la página del reproductor embebido | Web API; pedir Ctrl+A/Ctrl+C (solo app de escritorio) | Importar pegando un link, sin login ni API (`docs/adr/013-spotify-playlists-from-embed-page.md`) |
+| ADR-014 | "Seguimos" entre rondas y confirmación del tarareo | Reveal con timer fijo; tarareo validado a ciegas | Que el grupo decida cuándo seguir y pueda chequear el tarareo viendo la canción (`docs/adr/014-ready-to-continue-and-hum-confirmation.md`) |
 
 ## 19. Preguntas abiertas / fuera de alcance
 - Nombre final y dominio.

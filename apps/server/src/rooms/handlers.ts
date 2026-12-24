@@ -318,6 +318,11 @@ export function registerGameHandlers(
       room.dispatch({ type: 'VOTE', playerId: member.playerId, value }, socket);
     });
 
+    on('round:ready', () => {
+      if (!room || !member?.playerId || !voteLimit.take('vote')) return;
+      room.dispatch({ type: 'READY', playerId: member.playerId }, socket);
+    });
+
     socket.on('disconnect', () => {
       if (probeTimer) clearTimeout(probeTimer);
       if (room) room.removeMember(socket.id);

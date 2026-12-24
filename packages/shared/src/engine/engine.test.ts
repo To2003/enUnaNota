@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Sim, TRACKS } from './test-utils';
 import { createEngine, reduce, toPublicState, DEFAULT_ENGINE_CONFIG } from './index';
 import { parseSettings, DEFAULT_SETTINGS, matchSettingsSchema } from '../types/settings';
-import type { Effect } from './types';
+import type { Effect, EngineTrack } from './types';
 
 const titles = TRACKS.map((t) => t.title);
 function leaksTitle(value: unknown, title: string) {
@@ -298,7 +298,7 @@ describe('typed answers (CU-17)', () => {
     });
     expect(reveal.track.title).toBe(sim.currentTrack.title);
     expect(sim.effects).toContainEqual(
-      expect.objectContaining({ type: 'play', level: null, offsetMs: 0, durationMs: 5000 }),
+      expect.objectContaining({ type: 'play', level: null, offsetMs: 0, durationMs: 15000 }),
     );
   });
 
@@ -434,6 +434,14 @@ describe('typed answers (CU-17)', () => {
   });
 });
 
+/** Every eligible voter answers the hum confirmation the same way. */
+function confirm(sim: Sim, value: 'yes' | 'no') {
+  expect(sim.state.round?.vote?.kind).toBe('hum_confirm');
+  for (const id of sim.state.round?.vote?.eligible ?? []) {
+    if (sim.state.phase === 'VOTING') sim.vote(id, value);
+  }
+}
+
 describe('humming and votes (CU-18, CU-19)', () => {
   function humming(players = 3) {
     const sim = new Sim({ players });
@@ -454,13 +462,22 @@ describe('humming and votes (CU-18, CU-19)', () => {
     expect(sim.pub.deadlineAt).toBe(sim.now + 12000);
   });
 
-  it('approved hum scores like a typed answer (method hum)', () => {
+  it('approved hum scores like a typed answer (method hum) once the group confirms it', () => {
     const sim = humming(3);
     sim.vote('p2', 'yes');
     expect(sim.state.phase).toBe('VOTING');
     expect(sim.emitted('vote:update').at(-1)).toEqual({ yes: 1, no: 0, eligible: 2 });
     sim.vote('p3', 'yes');
-    expect(sim.emitted('vote:result')[0]).toEqual({ approved: true, yes: 2, no: 0 });
+    expect(sim.emitted('vote:result')[0]).toEqual({
+      approved: true,
+      yes: 2,
+      no: 0,
+      kind: 'hum',
+      subjectId: 'p1',
+    });
+    expect(sim.pub.vote?.kind).toBe('hum_confirm');
+    expect(sim.score('p1')).toBe(0);
+    confirm(sim, 'yes');
     expect(sim.pub.reveal).toMatchObject({ winnerId: 'p1', method: 'hum', pointsAwarded: 3 });
     expect(sim.state.players.find((p) => p.id === 'p1')?.stats.correctHum).toBe(1);
   });
@@ -476,6 +493,7 @@ describe('humming and votes (CU-18, CU-19)', () => {
   it('1 eligible voter decides alone', () => {
     const yes = humming(2);
     yes.vote('p2', 'yes');
+    yes.vote('p2', 'yes'); // confirmation
     expect(yes.pub.reveal?.winnerId).toBe('p1');
     const no = humming(2);
     no.vote('p2', 'no');
@@ -488,7 +506,7 @@ describe('humming and votes (CU-18, CU-19)', () => {
     for (const p of ['p5', 'p6', 'p7']) sim.vote(p, 'no');
     expect(sim.state.phase).toBe('VOTING');
     sim.vote('p8', 'yes');
-    expect(sim.emitted('vote:result')[0]).toEqual({ approved: true, yes: 4, no: 3 });
+    expect(sim.emitted('vote:result')[0]).toMatchObject({ approved: true, yes: 4, no: 3 });
 
     const rejected = humming(8);
     for (const p of ['p2', 'p3', 'p4', 'p5']) rejected.vote(p, 'no');
@@ -502,16 +520,16 @@ describe('humming and votes (CU-18, CU-19)', () => {
     tie.vote('p3', 'no');
     expect(tie.emitted('vote:update').at(-1)).toEqual({ yes: 1, no: 1, eligible: 4 });
     tie.advance(12000);
-    expect(tie.emitted('vote:result')[0]).toEqual({ approved: false, yes: 1, no: 1 });
+    expect(tie.emitted('vote:result')[0]).toMatchObject({ approved: false, yes: 1, no: 1 });
 
     const nobody = humming(3);
     nobody.advance(12000);
-    expect(nobody.emitted('vote:result')[0]).toEqual({ approved: false, yes: 0, no: 0 });
+    expect(nobody.emitted('vote:result')[0]).toMatchObject({ approved: false, yes: 0, no: 0 });
 
     const majority = humming(5);
     majority.vote('p2', 'yes');
     majority.advance(12000);
-    expect(majority.emitted('vote:result')[0]).toEqual({ approved: true, yes: 1, no: 0 });
+    expect(majority.emitted('vote:result')[0]).toMatchObject({ approved: true, yes: 1, no: 0 });
   });
 
   it('the subject and outsiders cannot vote', () => {
@@ -534,11 +552,18 @@ describe('humming and votes (CU-18, CU-19)', () => {
     sim.dispatch({ type: 'PLAYER_CONNECTION', playerId: 'p4', connected: false });
     expect(sim.state.phase).toBe('VOTING');
     sim.vote('p3', 'yes');
+    expect(sim.pub.vote?.kind).toBe('hum_confirm');
+    expect(sim.pub.vote?.eligibleIds).toEqual(['p2', 'p3']);
+    confirm(sim, 'yes');
     expect(sim.pub.reveal?.winnerId).toBe('p1');
 
     const alone = humming(2);
     alone.dispatch({ type: 'PLAYER_CONNECTION', playerId: 'p2', connected: false });
-    expect(alone.emitted('vote:result')[0]).toMatchObject({ approved: true });
+    expect(alone.emitted('vote:result').map((r) => [r.kind, r.approved])).toEqual([
+      ['hum', true],
+      ['hum_confirm', true],
+    ]);
+    expect(alone.pub.reveal?.winnerId).toBe('p1');
   });
 
   it('a voter disconnecting can close the vote by threshold', () => {
@@ -997,5 +1022,183 @@ describe('rematch (ADR-011)', () => {
     sim.dispatch({ type: 'START', skipPlayed: true });
     expect(sim.state.queue).toHaveLength(3);
     expect(sim.state.queue.map((t) => t.id)).toContain('t7');
+  });
+});
+
+describe('"seguimos": everybody moves on together (ADR-014)', () => {
+  function revealed(players = 3) {
+    const sim = new Sim({ players });
+    sim.startAndListen();
+    sim.win('p1');
+    sim.type('p1', sim.currentTrack.title);
+    expect(sim.state.phase).toBe('REVEAL');
+    return sim;
+  }
+
+  it('the reveal waits for every connected player, then shows the scoreboard', () => {
+    const sim = revealed(3);
+    expect(sim.pub.deadlineAt).toBeNull();
+    sim.advance(60_000);
+    expect(sim.state.phase).toBe('REVEAL');
+    sim.dispatch({ type: 'READY', playerId: 'p1' });
+    sim.dispatch({ type: 'READY', playerId: 'p1' }); // twice counts once
+    sim.dispatch({ type: 'READY', playerId: 'p3' });
+    expect(sim.pub.readyIds).toEqual(['p1', 'p3']);
+    expect(sim.state.phase).toBe('REVEAL');
+    sim.dispatch({ type: 'READY', playerId: 'p2' });
+    expect(sim.state.phase).toBe('SCOREBOARD');
+    expect(sim.pub.readyIds).toEqual([]);
+    sim.advance(sim.state.config.scoreboardMs);
+    expect(sim.state.phase).toBe('ROUND_INTRO');
+    expect(sim.pub.round).toBe(2);
+  });
+
+  it('a player who leaves or drops does not block the rest', () => {
+    const sim = revealed(3);
+    sim.dispatch({ type: 'READY', playerId: 'p1' });
+    sim.dispatch({ type: 'READY', playerId: 'p2' });
+    sim.dispatch({ type: 'PLAYER_CONNECTION', playerId: 'p3', connected: false });
+    expect(sim.state.phase).toBe('SCOREBOARD');
+  });
+
+  it('with nobody connected the reveal waits for them to come back', () => {
+    const sim = revealed(1);
+    sim.dispatch({ type: 'PLAYER_CONNECTION', playerId: 'p1', connected: false });
+    expect(sim.state.phase).toBe('REVEAL');
+    sim.dispatch({ type: 'PLAYER_CONNECTION', playerId: 'p1', connected: true });
+    sim.dispatch({ type: 'READY', playerId: 'p1' });
+    expect(sim.state.phase).toBe('SCOREBOARD');
+  });
+
+  it('only during the reveal; the host can still move on alone', () => {
+    const sim = new Sim();
+    sim.startAndListen();
+    expect(sim.dispatch({ type: 'READY', playerId: 'p1' })).toContainEqual({
+      type: 'error',
+      code: 'WRONG_PHASE',
+      playerId: 'p1',
+    });
+    sim.win('p1');
+    sim.type('p1', sim.currentTrack.title);
+    sim.dispatch({ type: 'NEXT' });
+    expect(sim.state.phase).toBe('SCOREBOARD');
+  });
+
+  it('pausing keeps who was ready; resuming with everyone ready moves on', () => {
+    const sim = revealed(2);
+    sim.dispatch({ type: 'READY', playerId: 'p1' });
+    sim.dispatch({ type: 'PAUSE' });
+    expect(sim.pub.readyIds).toEqual(['p1']);
+    expect(sim.dispatch({ type: 'READY', playerId: 'p2' })).toContainEqual(
+      expect.objectContaining({ code: 'WRONG_PHASE' }),
+    );
+    sim.dispatch({ type: 'PLAYER_CONNECTION', playerId: 'p2', connected: false });
+    sim.dispatch({ type: 'RESUME' });
+    expect(sim.state.phase).toBe('SCOREBOARD');
+  });
+});
+
+describe('hum confirmation (ADR-014)', () => {
+  /** Round 1: p1 scores 3 typing. Round 2: p1 hums and the group approves the hum. */
+  function confirming(opts: { tracks?: EngineTrack[]; players?: number } = {}) {
+    const sim = new Sim({ keepOrder: true, players: opts.players ?? 3, ...opts });
+    sim.startAndListen();
+    sim.win('p1');
+    sim.type('p1', sim.currentTrack.title);
+    sim.until('ROUND_INTRO');
+    sim.dispatch({ type: 'AUDIO_LOADED', round: 2 });
+    sim.until('SNIPPET_PLAYING');
+    sim.advance(sim.state.config.playLeadMs + 100);
+    sim.win('p1');
+    sim.dispatch({ type: 'ANSWER_HUM', playerId: 'p1' });
+    sim.clearEffects();
+    for (const id of sim.state.round?.vote?.eligible ?? []) sim.vote(id, 'yes');
+    return sim;
+  }
+
+  it('shows and plays the song while the group confirms it', () => {
+    const sim = confirming();
+    expect(sim.state.phase).toBe('VOTING');
+    expect(sim.emitted('vote:open')[0]).toMatchObject({
+      kind: 'hum_confirm',
+      subjectId: 'p1',
+      eligibleIds: ['p2', 'p3'],
+      answer: { title: 'Tusa', artist: 'KAROL G' },
+    });
+    expect(sim.pub.vote).toMatchObject({ kind: 'hum_confirm', answer: { title: 'Tusa' } });
+    expect(sim.pub.reveal).toBeNull();
+    expect(sim.effects).toContainEqual(
+      expect.objectContaining({ type: 'play', round: 2, level: null, offsetMs: 0 }),
+    );
+  });
+
+  it('confirmed: scores and reveals without restarting the song', () => {
+    const sim = confirming();
+    sim.clearEffects();
+    sim.vote('p2', 'yes');
+    sim.vote('p3', 'yes');
+    expect(sim.pub.reveal).toMatchObject({ winnerId: 'p1', method: 'hum', pointsAwarded: 3 });
+    expect(sim.score('p1')).toBe(6);
+    expect(sim.effects.some((e) => e.type === 'play' || e.type === 'stop')).toBe(false);
+  });
+
+  it('a tie or nobody voting keeps the approved hum', () => {
+    const tie = confirming();
+    tie.vote('p2', 'yes');
+    tie.advance(12_000);
+    expect(tie.pub.reveal?.winnerId).toBe('p1');
+    const nobody = confirming();
+    nobody.advance(12_000);
+    expect(nobody.pub.reveal?.winnerId).toBe('p1');
+  });
+
+  it('rejected: the hummer loses a point and the round is played again with another song', () => {
+    const sim = confirming();
+    sim.clearEffects();
+    sim.vote('p2', 'no');
+    expect(sim.emitted('vote:result')[0]).toMatchObject({
+      kind: 'hum_confirm',
+      approved: false,
+      subjectId: 'p1',
+    });
+    expect(sim.score('p1')).toBe(2);
+    expect(sim.state.players.find((p) => p.id === 'p1')?.stats.wrong).toBe(1);
+    expect(sim.state.phase).toBe('ROUND_INTRO');
+    expect(sim.pub.round).toBe(2);
+    expect(sim.pub.totalRounds).toBe(3);
+    expect(sim.currentTrack.id).toBe('t4'); // first song of the pool not used yet
+    expect(sim.state.queue.map((t) => t.id)).toEqual(['t1', 't4', 't3']);
+    expect(sim.state.burned.map((t) => t.id)).toEqual(['t2']);
+    expect(sim.pub.players.find((p) => p.id === 'p1')?.lockedReason).toBe('hum_fake');
+    expect(sim.effects).toContainEqual({ type: 'prepare_audio', round: 2, trackId: 't4' });
+    expect(sim.emitted('round:reveal')).toHaveLength(0);
+
+    // p1 cannot buzz in the replay; the others play it normally
+    sim.dispatch({ type: 'AUDIO_LOADED', round: 2 });
+    sim.until('SNIPPET_PLAYING');
+    sim.advance(sim.state.config.playLeadMs + 100);
+    sim.buzz('p1');
+    expect(sim.state.phase).toBe('SNIPPET_PLAYING');
+    sim.win('p2');
+    sim.type('p2', 'persiana americana');
+    expect(sim.pub.reveal).toMatchObject({ round: 2, winnerId: 'p2' });
+
+    sim.until('GAME_OVER');
+    const over = sim.effects.find((e) => e.type === 'game_over');
+    expect(over && over.type === 'game_over' && over.tracks.map((t) => t.id)).toEqual([
+      't1',
+      't4',
+      't3',
+      't2',
+    ]);
+    sim.dispatch({ type: 'REMATCH' });
+    expect(sim.pub.playedTrackCount).toBe(4);
+  });
+
+  it('rejected with no spare song: the round ends with nobody scoring', () => {
+    const sim = confirming({ tracks: TRACKS.slice(0, 3) });
+    sim.vote('p2', 'no');
+    expect(sim.score('p1')).toBe(2);
+    expect(sim.pub.reveal).toMatchObject({ round: 2, winnerId: null, method: 'none' });
   });
 });

@@ -1,6 +1,12 @@
 import { classifyAnswer } from '../matching/index';
 import type { MatchSettings } from '../types/settings';
-import type { LockReason, PublicTrack, RoundMethod, Standing } from '../types/public-state';
+import type {
+  LockReason,
+  PublicTrack,
+  RoundMethod,
+  Standing,
+  VoteKind,
+} from '../types/public-state';
 import type { ServerMessage } from '../protocol/events';
 import type { ErrorCode } from '../protocol/errors';
 import type {
@@ -25,7 +31,7 @@ export const DEFAULT_ENGINE_CONFIG: EngineConfig = {
   speedBonusMs: 1500,
   earlyPressLimit: 3,
   scoreboardMs: 4000,
-  revealAudioMs: 5000,
+  revealAudioMs: 15000,
   maxPlayers: 12,
   shuffle: true,
 };
@@ -39,6 +45,9 @@ const ROUND_PHASES = new Set([
   'VOTING',
 ]);
 const PAUSABLE = new Set([...ROUND_PHASES, 'REVEAL', 'SCOREBOARD']);
+
+/** Points lost when the group says a hummed song was not this one (ADR-014). */
+export const HUM_FAKE_PENALTY = 1;
 
 export function createEngine(opts: {
   settings: MatchSettings;
@@ -57,6 +66,7 @@ export function createEngine(opts: {
     pool: dedupe(opts.tracks),
     queue: [],
     played: [],
+    burned: [],
     players: [],
     round: null,
     history: [],
@@ -217,8 +227,6 @@ export function mainTimer(s: EngineState, phase = s.phase): TimerId | null {
       return 'answer';
     case 'VOTING':
       return 'vote';
-    case 'REVEAL':
-      return 'reveal';
     case 'SCOREBOARD':
       return 'scoreboard';
     default:
@@ -300,6 +308,8 @@ function handle(tx: Tx, a: EngineAction): void {
     }
     case 'VOTE':
       return castVote(tx, a.playerId, a.value);
+    case 'READY':
+      return ready(tx, a.playerId);
     case 'PAUSE':
       return pause(tx);
     case 'RESUME':
@@ -354,10 +364,9 @@ function onTimer(tx: Tx, id: TimerId): void {
       const v = r?.vote;
       if (!v) return;
       const { yes, no } = tally(v.votes);
-      return resolveVote(tx, yes > no);
+      // The hum was already approved once: a tie (or nobody voting) keeps it (ADR-014).
+      return resolveVote(tx, v.kind === 'hum_confirm' ? yes >= no : yes > no);
     }
-    case 'reveal':
-      return toScoreboard(tx);
     case 'scoreboard':
       return advance(tx);
   }
@@ -384,6 +393,7 @@ function start(tx: Tx, skipPlayed: boolean): void {
   pool.sort((a, b) => (a.timesPlayed ?? 0) - (b.timesPlayed ?? 0));
   s.queue = pool.slice(0, Math.min(s.settings.songCount, pool.length));
   s.history = [];
+  s.burned = [];
   beginRound(tx, 0);
 }
 
@@ -393,7 +403,9 @@ function rematch(tx: Tx): void {
   if (s.phase !== 'GAME_OVER') return tx.error('WRONG_PHASE');
   const played = new Set(s.played);
   for (const r of s.history) played.add(r.trackId);
+  for (const t of s.burned) played.add(t.id);
   s.played = [...played];
+  s.burned = [];
   s.players = s.players
     .filter((p) => !p.left)
     .map((p) => ({
@@ -409,7 +421,7 @@ function rematch(tx: Tx): void {
   s.phase = 'LOBBY';
 }
 
-function beginRound(tx: Tx, index: number): void {
+function beginRound(tx: Tx, index: number, extraLocks: Record<string, LockReason> = {}): void {
   const s = tx.s;
   const track = s.queue[index];
   if (!track) return gameOver(tx);
@@ -419,6 +431,7 @@ function beginRound(tx: Tx, index: number): void {
     const others = tx.connected().filter((p) => p.id !== track.addedBy);
     if (uploader && others.length > 0) locks[uploader.id] = 'own';
   }
+  Object.assign(locks, extraLocks);
   s.round = {
     index,
     track,
@@ -434,6 +447,7 @@ function beginRound(tx: Tx, index: number): void {
     vote: null,
     lastTyped: null,
     result: null,
+    ready: [],
   };
   s.phase = 'ROUND_INTRO';
   tx.fx.push({ type: 'prepare_audio', round: index + 1, trackId: track.id });
@@ -470,11 +484,21 @@ function startSnippet(tx: Tx, level: number): void {
   tx.schedule('snippet_end', s.config.playLeadMs + durationMs);
 }
 
-function reveal(tx: Tx, winnerId: string | null, method: RoundMethod, points: number): void {
+/**
+ * End of the round: the song is shown and stays until every connected player says "seguimos"
+ * (or the host moves on), ADR-014. `keepAudio`: the song is already playing (hum confirmation).
+ */
+function reveal(
+  tx: Tx,
+  winnerId: string | null,
+  method: RoundMethod,
+  points: number,
+  keepAudio = false,
+): void {
   const s = tx.s;
   const r = tx.round;
   tx.cancelAll();
-  tx.fx.push({ type: 'stop', at: tx.now });
+  if (!keepAudio) tx.fx.push({ type: 'stop', at: tx.now });
   const result = {
     round: r.index + 1,
     trackId: r.track.id,
@@ -485,6 +509,7 @@ function reveal(tx: Tx, winnerId: string | null, method: RoundMethod, points: nu
     points,
   };
   r.result = result;
+  r.ready = [];
   s.history.push(result);
   s.phase = 'REVEAL';
   tx.emit({
@@ -499,15 +524,37 @@ function reveal(tx: Tx, winnerId: string | null, method: RoundMethod, points: nu
       scores: tx.scores(),
     },
   });
+  if (!keepAudio) playWhole(tx);
+}
+
+/** Plays the song from the start (reveal and hum confirmation). */
+function playWhole(tx: Tx): void {
   tx.fx.push({
     type: 'play',
-    round: r.index + 1,
+    round: tx.round.index + 1,
     level: null,
-    startAt: tx.now + s.config.playLeadMs,
-    durationMs: Math.min(s.config.revealAudioMs, s.settings.revealMs - 500),
+    startAt: tx.now + tx.s.config.playLeadMs,
+    durationMs: tx.s.config.revealAudioMs,
     offsetMs: 0,
   });
-  tx.schedule('reveal', s.settings.revealMs);
+}
+
+function ready(tx: Tx, playerId: string): void {
+  const s = tx.s;
+  if (s.phase !== 'REVEAL') return tx.error('WRONG_PHASE', playerId);
+  const r = tx.round;
+  if (!tx.player(playerId)) return tx.error('NOT_ELIGIBLE', playerId);
+  if (!r.ready.includes(playerId)) r.ready.push(playerId);
+  checkReady(tx);
+}
+
+/** Every connected player said "seguimos" → next. Nobody connected → wait for them. */
+function checkReady(tx: Tx): void {
+  const s = tx.s;
+  const r = s.round;
+  if (s.phase !== 'REVEAL' || !r) return;
+  const connected = tx.connected();
+  if (connected.length > 0 && connected.every((p) => r.ready.includes(p.id))) toScoreboard(tx);
 }
 
 function toScoreboard(tx: Tx): void {
@@ -536,7 +583,7 @@ function gameOver(tx: Tx): void {
     standings,
     rounds: s.history,
     players: s.players,
-    tracks: s.queue,
+    tracks: [...s.queue, ...s.burned],
   });
 }
 
@@ -603,7 +650,7 @@ function answerTyped(tx: Tx, playerId: string, rawText: string): void {
   openVote(tx, 'doubtful', playerId, text);
 }
 
-function openVote(tx: Tx, kind: 'hum' | 'doubtful', subjectId: string, typedText?: string): void {
+function openVote(tx: Tx, kind: VoteKind, subjectId: string, typedText?: string): void {
   const s = tx.s;
   const r = tx.round;
   tx.cancel('answer');
@@ -628,6 +675,7 @@ function openVote(tx: Tx, kind: 'hum' | 'doubtful', subjectId: string, typedText
       eligibleIds: eligible,
       deadlineAt: s.timers.vote?.at ?? null,
       ...(kind === 'doubtful' ? { typedText, answer: publicTrack(r.track) } : {}),
+      ...(kind === 'hum_confirm' ? { answer: publicTrack(r.track) } : {}),
     },
   });
   checkVote(tx);
@@ -669,15 +717,27 @@ function resolveVote(tx: Tx, approved: boolean): void {
   if (!v) return;
   tx.cancel('vote');
   const { yes, no } = tally(v.votes);
-  tx.emit({ event: 'vote:result', payload: { approved, yes, no } });
-  if (approved) return award(tx, v.subjectId, v.kind === 'hum' ? 'hum' : 'typed_vote');
-  if (v.kind === 'hum') return wrong(tx, v.subjectId);
+  tx.emit({
+    event: 'vote:result',
+    payload: { approved, yes, no, kind: v.kind, subjectId: v.subjectId },
+  });
+  if (v.kind === 'hum') {
+    if (!approved) return wrong(tx, v.subjectId);
+    // ADR-014: show the song (and play it) so the group can check the hum was really this one.
+    playWhole(tx);
+    return openVote(tx, 'hum_confirm', v.subjectId);
+  }
+  if (v.kind === 'hum_confirm') {
+    if (approved) return award(tx, v.subjectId, 'hum', true);
+    return fakeHum(tx, v.subjectId);
+  }
+  if (approved) return award(tx, v.subjectId, 'typed_vote');
   // Rejected doubtful answer: the answer was shown, the song is burned (SPEC §7).
   penalize(tx, v.subjectId);
   reveal(tx, null, 'none', 0);
 }
 
-function award(tx: Tx, playerId: string, method: RoundMethod): void {
+function award(tx: Tx, playerId: string, method: RoundMethod, keepAudio = false): void {
   const s = tx.s;
   const r = tx.round;
   const p = tx.player(playerId);
@@ -691,14 +751,50 @@ function award(tx: Tx, playerId: string, method: RoundMethod): void {
     else p.stats.correctTyped++;
     if (r.reactionMs !== null) p.stats.reactions.push(r.reactionMs);
   }
-  reveal(tx, playerId, method, points);
+  reveal(tx, playerId, method, points, keepAudio);
 }
 
-function penalize(tx: Tx, playerId: string): void {
+function penalize(tx: Tx, playerId: string, points = tx.s.settings.wrongPenalty): void {
   const p = tx.player(playerId);
   if (!p) return;
-  p.score = Math.max(0, p.score - tx.s.settings.wrongPenalty);
+  p.score = Math.max(0, p.score - points);
   p.stats.wrong++;
+}
+
+/**
+ * ADR-014: the group said the hummed song was not this one. The song is burned (everybody saw
+ * it), the hummer loses a point and the same round is played again with another song, without
+ * them. No spare song left → the round ends with nobody scoring.
+ */
+function fakeHum(tx: Tx, playerId: string): void {
+  const s = tx.s;
+  const r = tx.round;
+  penalize(tx, playerId, HUM_FAKE_PENALTY);
+  const replacement = pickReplacement(tx);
+  if (!replacement) return reveal(tx, null, 'none', 0);
+  tx.cancelAll();
+  tx.fx.push({ type: 'stop', at: tx.now });
+  s.burned.push(r.track);
+  s.queue[r.index] = replacement;
+  beginRound(tx, r.index, tx.player(playerId) ? { [playerId]: 'hum_fake' } : {});
+}
+
+/** A song of the pool not used in this match, fresh ones and the least played first. */
+function pickReplacement(tx: Tx): EngineTrack | null {
+  const s = tx.s;
+  const used = new Set([...s.queue, ...s.burned].map((t) => t.id));
+  const played = new Set(s.played);
+  const candidates = s.pool.filter((t) => !used.has(t.id));
+  const fresh = candidates.filter((t) => !played.has(t.id));
+  const list = [...(fresh.length ? fresh : candidates)];
+  if (s.config.shuffle) {
+    for (let i = list.length - 1; i > 0; i--) {
+      const j = Math.floor(tx.rng() * (i + 1));
+      [list[i], list[j]] = [list[j] as EngineTrack, list[i] as EngineTrack];
+    }
+  }
+  list.sort((a, b) => (a.timesPlayed ?? 0) - (b.timesPlayed ?? 0));
+  return list[0] ?? null;
 }
 
 /** Wrong answer / timeout / rejected hum: lock, penalize and resume the same level. */
@@ -731,6 +827,8 @@ function onDisconnect(tx: Tx, p: PlayerRec): void {
     case 'BUZZ_WAIT':
       if (tx.canBuzz().length === 0) reveal(tx, null, 'none', 0);
       return;
+    case 'REVEAL':
+      return checkReady(tx);
     default:
       return;
   }
@@ -767,4 +865,5 @@ function resume(tx: Tx): void {
     return checkVote(tx);
   }
   if (from === 'BUZZ_WAIT' && tx.canBuzz().length === 0) return reveal(tx, null, 'none', 0);
+  if (from === 'REVEAL') return checkReady(tx);
 }

@@ -140,8 +140,9 @@
   1. El ganador toca **"La tarareo / La canto"**.
   2. Pantalla y celus: "Juli dice que la tararea 🎤 — ¡que la cante!". Timer de 12 s.
   3. Juli la canta en voz alta (o por la llamada en Modo Remoto). La app **no graba audio**.
-  4. Se abre la votación para todos menos Juli (CU-19). **La respuesta NO se muestra antes de votar** (votan si suena a algo coherente con lo que sonó); se revela al cerrar el voto.
-- **Post:** según el voto, suma o queda bloqueado.
+  4. Se abre la votación para todos menos Juli (CU-19). **La respuesta NO se muestra antes de votar** (votan si suena a algo coherente con lo que sonó).
+  5. Si el voto aprueba, **aparece la canción y suena**: "¿Era esta la que tarareó Juli?". Los mismos votantes confirman (CU-19; si vence el tiempo con empate o sin votos, se aprueba). ADR-014.
+- **Post:** confirmada → suma los puntos y se revela. Rechazada en el primer voto → Juli queda bloqueada y se reabre el pulsador. Rechazada en la confirmación → "¡Era cualquiera!": Juli pierde 1 punto, la canción se quema y **se juega la misma ronda con otra canción**, con Juli bloqueada. Si no quedan canciones de reemplazo, "Nadie la sacó".
 
 ### CU-19 — Votar
 - **Pre:** hay una votación abierta (tarareo o respuesta dudosa).
@@ -156,7 +157,7 @@
 - **Flujo:** si nadie toca en 5 s desde que terminó el fragmento, el sistema reproduce el siguiente nivel (1s → 2s → 4s → 8s). Cada nivel baja el puntaje (3 → 2 → 1 → 1). Tras el último nivel + 8 s sin toques → "Nadie la sacó" → revela (CU-21) sin puntos.
 
 ### CU-21 — Revelar y puntuar
-- **Flujo:** pantalla muestra tapa + título + artista + quién la subió + quién la sacó y cómo; suenan ~5 s más del preview; tabla parcial animada; a los 6 s (o "Siguiente" del host) pasa a la próxima.
+- **Flujo:** pantalla muestra tapa + título + artista + quién la subió + quién la sacó y cómo; suena el preview (hasta 15 s). Cada jugador toca **"Seguimos"** en el celu y la Pantalla muestra "Listos 2 de 4". Cuando lo tocaron todos los conectados (o el host toca "Siguiente"), se ve la tabla parcial y arranca la próxima (ADR-014).
 
 ### CU-23 — Reconectarse
 - **Flujo:** si el socket se corta, el cliente reintenta con `roomCode + playerToken` (guardado en `localStorage`). Si perdió el token (otro navegador, borró datos), entra con el **mismo apodo** y recupera el lugar mientras ese jugador figure desconectado (ADR-010). El server lo reengancha a su lugar con su puntaje y le manda un `room:snapshot` con la fase actual. Si pasaron > 2 min se lo marca ausente (no cuenta para votos).

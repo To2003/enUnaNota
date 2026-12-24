@@ -21,7 +21,6 @@ export type TimerId =
   | 'buzz_window'
   | 'answer'
   | 'vote'
-  | 'reveal'
   | 'scoreboard';
 
 export interface EngineTrack {
@@ -112,6 +111,8 @@ export interface RoundRec {
   vote: VoteRec | null;
   lastTyped: { playerId: string; verdict: Verdict; text: string } | null;
   result: RoundResult | null;
+  /** Players who pressed "seguimos" during REVEAL (ADR-014). */
+  ready: string[];
 }
 
 export interface EngineState {
@@ -122,6 +123,8 @@ export interface EngineState {
   queue: EngineTrack[];
   /** Ids of tracks heard in earlier matches of this room (rematch, ADR-011). */
   played: string[];
+  /** Songs shown and taken out of this match by a failed hum confirmation (ADR-014). */
+  burned: EngineTrack[];
   players: PlayerRec[];
   round: RoundRec | null;
   history: RoundResult[];
@@ -146,6 +149,8 @@ export type EngineAction =
   | { type: 'ANSWER_TYPED'; playerId: string; text: string }
   | { type: 'ANSWER_HUM'; playerId: string }
   | { type: 'VOTE'; playerId: string; value: 'yes' | 'no' }
+  /** "Seguimos": the player is ready for the next round (REVEAL, ADR-014). */
+  | { type: 'READY'; playerId: string }
   | { type: 'PAUSE' }
   | { type: 'RESUME' }
   | { type: 'SKIP' }

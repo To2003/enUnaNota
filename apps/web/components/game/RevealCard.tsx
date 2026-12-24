@@ -40,11 +40,11 @@ export function RevealCard({
         <img
           src={reveal.track.cover}
           alt=""
-          className={`rounded-3xl object-cover shadow-[0_20px_60px_rgb(124_58_237/0.45)] ${big ? 'size-80' : 'size-44'}`}
+          className={`rounded-3xl object-cover shadow-[0_20px_60px_rgb(124_58_237/0.45)] ${big ? 'size-80' : 'size-32'}`}
         />
       ) : (
         <div
-          className={`grid place-items-center rounded-3xl bg-noche-3 ${big ? 'size-80 text-9xl' : 'size-44 text-7xl'}`}
+          className={`grid place-items-center rounded-3xl bg-noche-3 ${big ? 'size-80 text-9xl' : 'size-32 text-6xl'}`}
         >
           🎵
         </div>

@@ -15,9 +15,11 @@ export const PHASES = [
 ] as const;
 export type Phase = (typeof PHASES)[number];
 
-export type LockReason = 'wrong' | 'own' | 'spam';
+/** hum_fake: hummed a song the group later said was not this one (ADR-014). */
+export type LockReason = 'wrong' | 'own' | 'spam' | 'hum_fake';
 export type RoundMethod = 'typed' | 'typed_vote' | 'hum' | 'none';
-export type VoteKind = 'hum' | 'doubtful';
+/** hum_confirm: after an approved hum the song is shown and the group confirms it (ADR-014). */
+export type VoteKind = 'hum' | 'doubtful' | 'hum_confirm';
 export type Verdict = 'correct' | 'wrong' | 'doubtful';
 
 export interface Avatar {
@@ -49,7 +51,7 @@ export interface PublicVote {
   yes: number;
   no: number;
   deadlineAt: number | null;
-  /** Only for doubtful answers (SPEC §7: the answer is shown so the group can judge). */
+  /** Doubtful answers and hum confirmations: the answer is shown so the group can judge. */
   typedText?: string;
   answer?: PublicTrack;
 }
@@ -93,6 +95,8 @@ export interface EnginePublicState {
   vote: PublicVote | null;
   lastTyped: { playerId: string; verdict: Verdict; text: string } | null;
   reveal: PublicReveal | null;
+  /** Players who already asked for the next round during REVEAL (ADR-014). */
+  readyIds: string[];
   standings: Standing[] | null;
   trackCount: number;
   /** Tracks of the pool already heard in earlier matches of this room (ADR-011). */
