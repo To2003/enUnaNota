@@ -78,6 +78,7 @@ export const clientSchemas = {
   'answer:typed': z.object({ text: z.string().trim().min(1).max(80) }),
   'answer:hum': z.object({}).optional(),
   'vote:cast': z.object({ value: z.enum(['yes', 'no']) }),
+  'round:ready': z.object({}).optional(),
 } as const;
 
 export type ClientEventName = keyof typeof clientSchemas;
@@ -127,6 +128,7 @@ export interface ClientToServerEvents {
   'answer:typed': (p: ClientPayload<'answer:typed'>) => void;
   'answer:hum': (p?: object) => void;
   'vote:cast': (p: ClientPayload<'vote:cast'>) => void;
+  'round:ready': (p?: object) => void;
 }
 
 // ---------------------------------------------------------------------------
@@ -164,7 +166,13 @@ export interface ServerPayloads {
     answer?: PublicTrack;
   };
   'vote:update': { yes: number; no: number; eligible: number };
-  'vote:result': { approved: boolean; yes: number; no: number };
+  'vote:result': {
+    approved: boolean;
+    yes: number;
+    no: number;
+    kind: VoteKind;
+    subjectId: string;
+  };
   'round:reveal': {
     round: number;
     track: PublicTrack;

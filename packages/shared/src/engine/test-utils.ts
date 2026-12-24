@@ -86,10 +86,23 @@ export class Sim {
     this.now = target;
   }
 
-  /** Fire timers until the phase is `phase` (fails after maxMs). */
+  /** Every connected player says "seguimos" (REVEAL, ADR-014). */
+  allReady() {
+    for (const p of this.state.players)
+      if (p.connected && !p.left) this.dispatch({ type: 'READY', playerId: p.id });
+  }
+
+  /**
+   * Fire timers until the phase is `phase` (fails after maxMs). A REVEAL has no timer: unless
+   * `phase` is REVEAL itself, everybody says "seguimos" to move on.
+   */
   until(phase: EngineState['phase'], maxMs = 120_000) {
     const limit = this.now + maxMs;
     while (this.state.phase !== phase) {
+      if (this.state.phase === 'REVEAL') {
+        this.allReady();
+        if (this.state.phase !== 'REVEAL') continue;
+      }
       let next: { at: number } | undefined;
       for (const t of this.timers.values()) if (!next || t.at < next.at) next = t;
       if (!next || next.at > limit)

@@ -21,6 +21,7 @@ export function toPublicState(s: EngineState, _now: number): EnginePublicState {
       ...(r.vote.kind === 'doubtful'
         ? { typedText: r.vote.typedText ?? '', answer: publicTrack(r.track) }
         : {}),
+      ...(r.vote.kind === 'hum_confirm' ? { answer: publicTrack(r.track) } : {}),
     };
   }
   const revealed =
@@ -72,6 +73,7 @@ export function toPublicState(s: EngineState, _now: number): EnginePublicState {
             pointsAwarded: r.result.points,
           }
         : null,
+    readyIds: r && (s.phase === 'REVEAL' || s.paused?.from === 'REVEAL') ? [...r.ready] : [],
     standings: s.phase === 'GAME_OVER' ? s.standings : null,
     trackCount: s.pool.length,
     playedTrackCount: s.pool.filter((t) => playedIds.has(t.id)).length,

@@ -36,6 +36,9 @@ describe('full match: 3 players × 5 rounds', () => {
     sim.dispatch({ type: 'ANSWER_HUM', playerId: 'p2' });
     sim.vote('p1', 'yes');
     sim.vote('p3', 'yes');
+    expect(sim.pub.vote).toMatchObject({ kind: 'hum_confirm', answer: { title: 'Tusa' } });
+    sim.vote('p1', 'yes');
+    sim.vote('p3', 'yes');
     expect(sim.pub.reveal).toMatchObject({ winnerId: 'p2', method: 'hum', pointsAwarded: 2 });
 
     // R3 — La Bachata: p3 hums, rejected; pause mid snippet; nobody gets it
