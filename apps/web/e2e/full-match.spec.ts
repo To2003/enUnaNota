@@ -1,4 +1,5 @@
 import { devices, expect, test, type Browser, type Page } from '@playwright/test';
+import { copy } from '../lib/copy/es-AR';
 
 const SHOTS = process.env.E2E_SHOTS; // folder for screenshots (optional, design review)
 // E2E_LINKS (space separated) runs the same match against a real server with real songs.
@@ -50,6 +51,14 @@ async function buzzWhenReady(p: Page) {
   await buzzer(p).dispatchEvent('pointerdown');
 }
 
+const yes = (p: Page) => p.getByRole('button', { name: '👍 La pegó' });
+const no = (p: Page) => p.getByRole('button', { name: '👎 Ni ahí' });
+
+/** Everybody says "seguimos" after the reveal (ADR-014). */
+async function allReady(players: Page[]) {
+  for (const p of players) await p.getByRole('button', { name: 'Seguimos' }).click();
+}
+
 test('screen + 3 players play a full match (hum, vote, wrong answer, skip)', async ({
   browser,
 }) => {
@@ -98,15 +107,30 @@ test('screen + 3 players play a full match (hum, vote, wrong answer, skip)', asy
   await shot(screen, '06-screen-buzz');
   await shot(juli, '07-player-answer');
   await juli.getByRole('button', { name: 'La tarareo 🎤' }).click();
-  await expect(tomi.getByRole('button', { name: '👍 La pegó' })).toBeVisible();
+  await expect(yes(tomi)).toBeVisible();
   await shot(tomi, '08-player-vote');
-  await tomi.getByRole('button', { name: '👍 La pegó' }).click();
+  await yes(tomi).click();
   await shot(screen, '09-screen-vote');
-  await caro.getByRole('button', { name: '👍 La pegó' }).click();
+  await yes(caro).click();
+  // The hum was approved: the song shows up and the group confirms it (ADR-014).
+  await expect(screen.getByText('¿Era esta la que tarareó Juli?')).toBeVisible();
+  await expect(tomi.getByText('La canción era')).toBeVisible();
+  await shot(screen, '09b-screen-hum-confirm');
+  await shot(tomi, '09c-player-hum-confirm');
+  await yes(tomi).click();
+  await yes(caro).click();
   await expect(screen.getByText(/La sacó Juli/)).toBeVisible();
+  await expect(screen.getByText('Listos 0 de 3')).toBeVisible();
   await shot(screen, '10-screen-reveal');
   await shot(juli, '11-player-reveal');
-  await expect(screen.getByRole('heading', { name: 'Tabla' })).toBeVisible({ timeout: 15_000 });
+  // The reveal waits until everybody says "seguimos".
+  await juli.getByRole('button', { name: 'Seguimos' }).click();
+  await expect(juli.getByText('Listo, esperá al resto…')).toBeVisible();
+  await expect(screen.getByText('Listos 1 de 3')).toBeVisible();
+  await screen.waitForTimeout(1000);
+  await expect(screen.getByText(/La sacó Juli/)).toBeVisible();
+  await allReady([tomi, caro]);
+  await expect(screen.getByRole('heading', { name: 'Tabla' })).toBeVisible();
   await shot(screen, '12-screen-scoreboard');
 
   // --- Round 2: Tomi answers wrong and gets locked, Caro hums and wins (CU-11)
@@ -119,9 +143,29 @@ test('screen + 3 players play a full match (hum, vote, wrong answer, skip)', asy
   await shot(tomi, '13-player-locked');
   await buzzWhenReady(caro);
   await caro.getByRole('button', { name: 'La tarareo 🎤' }).click();
-  await juli.getByRole('button', { name: '👍 La pegó' }).click();
-  await tomi.getByRole('button', { name: '👍 La pegó' }).click();
-  await expect(screen.getByRole('heading', { name: 'Tabla' })).toBeVisible({ timeout: 30_000 });
+  await yes(juli).click();
+  await yes(tomi).click();
+  // Seeing the song, Juli says it was not that one: Caro loses a point, same round, new song.
+  await expect(screen.getByText('¿Era esta la que tarareó Caro?')).toBeVisible();
+  await no(juli).click();
+  await expect(
+    screen.getByText('¡Era cualquiera! Caro pierde 1 punto y va otra canción'),
+  ).toBeVisible();
+  await expect(screen.getByText('Canción 2 de 3')).toBeVisible();
+  await expect(caro.getByText('Tarareaste cualquiera, esta no la jugás')).toBeVisible({
+    timeout: 20_000,
+  });
+  await shot(caro, '13b-player-hum-fake');
+  await buzzWhenReady(juli);
+  await juli.getByRole('button', { name: 'La tarareo 🎤' }).click();
+  await yes(tomi).click();
+  await yes(caro).click();
+  await yes(tomi).click();
+  await yes(caro).click();
+  await expect(screen.getByText(/La sacó Juli/)).toBeVisible();
+  await expect(screen.getByText('Canción 2 de 3')).toBeVisible();
+  await allReady([juli, tomi, caro]);
+  await expect(screen.getByRole('heading', { name: 'Tabla' })).toBeVisible();
 
   // --- Round 3: the host skips it from the Screen (CU-15)
   await expect(screen.getByRole('button', { name: 'Saltear canción' })).toBeVisible({
@@ -129,6 +173,8 @@ test('screen + 3 players play a full match (hum, vote, wrong answer, skip)', asy
   });
   await screen.getByRole('button', { name: 'Saltear canción' }).click();
   await expect(screen.getByText('Nadie la sacó 💀')).toBeVisible();
+  // The host can move on without waiting for everybody.
+  await screen.getByRole('button', { name: 'Siguiente' }).click();
 
   // --- Game over: podium everywhere (CU-17)
   await expect(screen.getByText('¡Terminó!')).toBeVisible({ timeout: 20_000 });
@@ -143,7 +189,8 @@ test('screen + 3 players play a full match (hum, vote, wrong answer, skip)', asy
   await expect(screen.getByText('Revancha: ¿con qué temas?')).toBeVisible();
   await expect(screen.getByText('3 jugadores')).toBeVisible();
   const fresh = screen.getByRole('button', {
-    name: `Los que no salieron (quedan ${links.length - 3})`,
+    // 3 rounds + the song burned by Caro's fake hum
+    name: copy.lobby.startFresh(links.length - 4),
   });
   await expect(fresh).toBeEnabled();
   await expect(screen.getByRole('button', { name: 'Mezclar todo de nuevo' })).toBeEnabled();
@@ -151,7 +198,7 @@ test('screen + 3 players play a full match (hum, vote, wrong answer, skip)', asy
   await shot(screen, '16-screen-rematch-lobby');
   await fresh.click();
   await expect(buzzer(juli)).toBeVisible({ timeout: 20_000 });
-  await expect(screen.getByText(`Canción 1 de ${Math.min(3, links.length - 3)}`)).toBeVisible({
+  await expect(screen.getByText(`Canción 1 de ${Math.min(3, links.length - 4)}`)).toBeVisible({
     timeout: 20_000,
   });
   expect(consoleErrors, consoleErrors.join('\n')).toEqual([]);

@@ -129,6 +129,7 @@ export function useRoom(code: string, role: 'player' | 'screen') {
         useGame.setState({ myVote: value });
         getSocket().socket.emit('vote:cast', { value });
       },
+      ready: () => getSocket().socket.emit('round:ready', {}),
       audioReady: (unlocked: boolean) => getSocket().socket.emit('audio:ready', { unlocked }),
       audioLoaded: (round: number) => getSocket().socket.emit('audio:loaded', { round }),
       addTracks: (deezerIds: number[]) =>

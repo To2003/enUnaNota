@@ -14,7 +14,9 @@ import { Countdown } from './Countdown';
 import { HostControls } from './HostControls';
 import { AddSongs, PlayerList, ScreenLink } from './Lobby';
 import { Podium } from './Podium';
+import { ReadyButton } from './ReadyBar';
 import { RevealCard } from './RevealCard';
+import { TrackCard } from './TrackCard';
 import { RematchButton, StartControls } from './StartControls';
 import { Standings } from './Standings';
 import { VoteBars } from './VoteBars';
@@ -25,6 +27,7 @@ const lockText = {
   wrong: copy.game.lockedWrong,
   own: copy.game.lockedOwn,
   spam: copy.game.lockedSpam,
+  hum_fake: copy.game.lockedHumFake,
 } as const;
 
 function nameOf(s: PublicRoomState, id: string | null | undefined): PublicPlayer | undefined {
@@ -42,6 +45,10 @@ export function PlayerView({ actions }: { actions: Actions }) {
 
   const wrongFlash =
     flash?.type === 'answer:typed_result' && flash.payload.verdict === 'wrong'
+      ? flash.payload
+      : null;
+  const fakeFlash =
+    flash?.type === 'vote:result' && flash.payload.kind === 'hum_confirm' && !flash.payload.approved
       ? flash.payload
       : null;
   const playing = s.phase !== 'LOBBY' && s.phase !== 'GAME_OVER';
@@ -79,7 +86,12 @@ export function PlayerView({ actions }: { actions: Actions }) {
             {copy.game.wrongAnswer(nameOf(s, wrongFlash.playerId)?.name ?? '', wrongFlash.text)}
           </p>
         )}
-        {error && !wrongFlash && error.code !== 'UNKNOWN' && (
+        {fakeFlash && (
+          <p className="rounded-xl bg-rojo/15 px-3 py-2 text-rojo">
+            {copy.game.humFake(nameOf(s, fakeFlash.subjectId)?.name ?? '')}
+          </p>
+        )}
+        {error && !wrongFlash && !fakeFlash && error.code !== 'UNKNOWN' && (
           <p className="text-sm text-niebla">{error.message}</p>
         )}
       </div>
@@ -117,7 +129,12 @@ function Phase({
     case 'VOTING':
       return <VotePhase s={s} meP={meP} myVote={myVote} onVote={actions.vote} />;
     case 'REVEAL':
-      return s.reveal ? <RevealCard reveal={s.reveal} players={s.players} level={s.level} /> : null;
+      return s.reveal ? (
+        <div className="flex w-full flex-col items-center gap-8">
+          <RevealCard reveal={s.reveal} players={s.players} level={s.level} />
+          <ReadyButton s={s} meP={meP} onReady={actions.ready} />
+        </div>
+      ) : null;
     case 'SCOREBOARD':
       return (
         <div className="flex w-full flex-col gap-4">
@@ -366,14 +383,19 @@ function VotePhase({
       ? mine
         ? copy.game.youHum
         : copy.game.humming(subject?.name ?? '')
-      : mine
-        ? copy.game.youDoubtful
-        : copy.game.doubtful(subject?.name ?? '', vote.typedText ?? '');
+      : vote.kind === 'hum_confirm'
+        ? mine
+          ? copy.game.youHumConfirm
+          : copy.game.humConfirm(subject?.name ?? '')
+        : mine
+          ? copy.game.youDoubtful
+          : copy.game.doubtful(subject?.name ?? '', vote.typedText ?? '');
 
   return (
     <div className="flex w-full flex-col items-center gap-6 text-center">
       {subject && <Avatar avatar={subject.avatar} size="lg" />}
       <p className="font-display text-2xl font-bold leading-snug">{question}</p>
+      {vote.answer && <TrackCard track={vote.answer} />}
       {canVote ? (
         <div className="grid w-full grid-cols-2 gap-3">
           <button
