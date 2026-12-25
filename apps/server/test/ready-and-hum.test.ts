@@ -92,4 +92,88 @@ describe('ADR-014: seguimos and hum confirmation', () => {
     expect(host.last()).toMatchObject({ round: 2, totalRounds: 3 });
     expect(host.last()!.players.find((p) => p.id === beto.playerId)?.lockedReason).toBe('hum_fake');
   });
+
+  it('a fixed judge gets the song privately and settles a hum the group is unsure about (ADR-015)', async () => {
+    const host = connect(port);
+    clients.push(host);
+    const created = await host.timeout(5000).emitWithAck('room:create', {
+      settings: { songCount: 3 },
+      source: { type: 'tracks', deezerIds: FIXTURE_TRACKS.slice(0, 3).map((t) => t.id) },
+    });
+    if (!created.ok) throw new Error(created.code);
+    host.on('round:intro', ({ round }) => host.emit('audio:loaded', { round }));
+    await host.timeout(3000).emitWithAck('room:join', {
+      code: created.code,
+      role: 'screen',
+      hostToken: created.hostToken,
+    });
+    const room = server.rooms.get(created.code)!;
+    const ana = await joinPlayer(created.code, 'Ana');
+    const beto = await joinPlayer(created.code, 'Beto');
+    const juez = await joinPlayer(created.code, 'Juez');
+    const seen = new Map<string, string[]>();
+    for (const [name, p] of [
+      ['ana', ana],
+      ['beto', beto],
+      ['juez', juez],
+    ] as const) {
+      seen.set(name, []);
+      p.socket.onAny((event, payload) =>
+        seen.get(name)!.push(`${event} ${JSON.stringify(payload)}`),
+      );
+    }
+    const judgeTracks: Array<{ round: number; track: { title: string }; audioUrl?: string }> = [];
+    juez.socket.on('judge:track', (p) => judgeTracks.push(p));
+
+    expect(
+      await ana.socket
+        .timeout(3000)
+        .emitWithAck('host:judge', { mode: 'fixed', playerId: juez.playerId }),
+    ).toMatchObject({ ok: false, code: 'NOT_HOST' });
+    expect(
+      await host
+        .timeout(3000)
+        .emitWithAck('host:judge', { mode: 'fixed', playerId: juez.playerId }),
+    ).toEqual({ ok: true });
+    await waitFor(() => host.last()?.settings.judgeId === juez.playerId);
+    expect(await host.timeout(3000).emitWithAck('host:start', {})).toEqual({ ok: true });
+
+    await waitFor(() => judgeTracks.length === 1);
+    const title = room.state.round!.track.title;
+    expect(judgeTracks[0]).toMatchObject({ round: 1, track: { title } });
+    expect(judgeTracks[0]!.audioUrl).toMatch(/^\/audio\//);
+
+    await untilAudible(host);
+    ana.socket.emit('buzz', { clientSeq: ++ana.seq });
+    await waitFor(() => host.last()?.phase === 'ANSWERING');
+    ana.socket.emit('answer:hum');
+    await waitFor(() => host.last()?.vote?.kind === 'hum');
+    expect(host.last()?.vote?.eligibleIds).toEqual([beto.playerId]);
+    beto.socket.emit('vote:cast', { value: 'unsure' });
+    await waitFor(() => host.last()?.phase === 'JUDGING');
+    for (const name of ['ana', 'beto'])
+      expect(seen.get(name)!.some((e) => e.toLowerCase().includes(title.toLowerCase()))).toBe(
+        false,
+      );
+
+    beto.socket.emit('judge:verdict', { value: 'yes' }); // not the judge: ignored
+    await sleep(200);
+    expect(host.last()?.phase).toBe('JUDGING');
+    juez.socket.emit('judge:verdict', { value: 'yes' });
+    await waitFor(() => host.last()?.phase === 'REVEAL');
+    expect(host.last()?.reveal).toMatchObject({ winnerId: ana.playerId, method: 'hum' });
+
+    // Coming back mid-round, the judge gets the song again.
+    for (const p of [ana, beto, juez]) p.socket.emit('round:ready');
+    await waitFor(() => host.last()?.round === 2);
+    juez.socket.disconnect();
+    await waitFor(
+      () => host.last()!.players.find((p) => p.id === juez.playerId)?.connected === false,
+    );
+    juez.socket.connect();
+    await juez.socket
+      .timeout(3000)
+      .emitWithAck('room:join', { code: created.code, role: 'player', displayName: 'Juez' });
+    await waitFor(() => judgeTracks.some((t) => t.round === 2));
+  });
 });
