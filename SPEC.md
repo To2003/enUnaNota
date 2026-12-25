@@ -70,12 +70,15 @@ Juego web multijugador estilo **"En una nota"**: suena un fragmento de una canci
 | `allowTyping` | bool | true | — |
 | `allowHumming` | bool | true | al menos uno de los dos en true |
 | `revealMs` | int | 6000 | 3000–15000 (sin uso desde ADR-014: el reveal espera el "Seguimos" de todos) |
+| `judgeMode` | `'none'\|'rotate'\|'fixed'` | `none` (la pantalla de "Armar partida" propone `rotate`) | juez del tarareo (ADR-015) |
+| `judgeId` | string \| null | null | juez fijo, elegido en el lobby (`host:judge`); no juega |
 
 ### 3.3 Puntaje
 - Acierto: `pointsByLevel[nivelActual]` (+1 si `speedBonus` y reacción < 1500 ms).
 - Error: `-wrongPenalty` (el total nunca baja de 0).
 - Tarareo aprobado y confirmado: mismos puntos que escrita.
 - Tarareo rechazado en la confirmación: **-1** fijo (el total nunca baja de 0), ADR-014.
+- Con juez (ADR-015): tarareo rechazado por el grupo o por el juez: **-1** fijo; respuesta dudosa rechazada por el juez: `-wrongPenalty`.
 - Empates al final: gana el de **menor reacción promedio en aciertos**; si persiste, comparten puesto.
 
 ### 3.4 Bloqueos
@@ -332,6 +335,9 @@ LOBBY ──start──► ROUND_INTRO ──► SNIPPET_PLAYING ──fin fragm
                      │                                          ─rechazado (tarareo)─► (bloquear) SNIPPET_PLAYING
                      │                                          ─rechazado (dudosa)──► REVEAL sin puntos
                      │                                   VOTING hum_confirm ─sí─► REVEAL
+                     │                     con juez: VOTING ─No sé / empate / sin votos─► JUDGING (sin tiempo)
+                     │                               ANSWERING ─dudosa──────────────────► JUDGING
+                     │                               JUDGING ─juez Sí─► REVEAL   ─juez No─► (bloquear) SNIPPET_PLAYING
                      ├──── misma ronda, otra canción ◄───────────────────────── ─no─ (-1, bloqueado)
                      │                                   REVEAL ──todos "Seguimos" / host:next──► SCOREBOARD
                      └───────────── quedan rondas ◄──────────── SCOREBOARD ──última──► GAME_OVER
@@ -342,6 +348,7 @@ GAME_OVER ──rematch──► LOBBY (mismos jugadores y temas, puntos en cero
 - Si todos los conectados no bloqueados = 0 → salta directo a REVEAL sin ganador.
 - **Voto por respuesta dudosa:** para poder juzgar, se muestra lo escrito **y la respuesta real**. Por eso, si se rechaza, la canción "se quemó": va a REVEAL **sin puntos** (no vuelve a SNIPPET_PLAYING). El rechazo de un **tarareo** sí vuelve a SNIPPET_PLAYING, porque la respuesta no se mostró.
 - **Confirmación del tarareo (ADR-014):** un tarareo aprobado abre un segundo voto (`hum_confirm`) con la canción a la vista y sonando. Sí (o empate al vencer) → puntos y REVEAL. No → -1 para quien tarareó, la canción se quema y la misma ronda se juega con otra canción de la ensalada, con él bloqueado (`hum_fake`). Sin canciones de reemplazo → REVEAL sin ganador.
+- **Juez del tarareo (ADR-015):** con `judgeMode` ≠ `none`, cada ronda tiene un juez (bloqueado para tocar) que ve y escucha la canción en su celu. El voto es Sí / No sé / No: Sí o No ganan solo con más votos que cada otra opción; si no, pasa a `JUDGING` y decide el juez sin límite de tiempo. Tarareo rechazado → -1, bloqueado y la misma canción sigue. Las dudosas van directo al juez. No hay `hum_confirm` ni reemplazo de canción. Juez desconectado → decide el host (nunca sobre su propia respuesta).
 - **"Seguimos" (ADR-014):** REVEAL no tiene timer; pasa a SCOREBOARD cuando todos los jugadores conectados mandaron `round:ready` (los desconectados no cuentan) o con `host:next`.
 - `ROUND_INTRO` (2.5 s): "Canción 4 de 10", precarga de audio en dispositivos que reproducen.
 - Casos borde resueltos (toques tempranos, votación sin votantes, pausa, expulsados, etc.): ver ADR-009.
@@ -461,7 +468,9 @@ Namespace `/game`. Todos los payloads definidos en `packages/shared/protocol` co
 | `buzz` | `{ clientSeq }` | SNIPPET_PLAYING, BUZZ_WAIT, BUZZ_RESOLVING | |
 | `answer:typed` | `{ text }` (1–80 chars) | ANSWERING (solo ganador) | |
 | `answer:hum` | `{}` | ANSWERING (solo ganador) | |
-| `vote:cast` | `{ value: 'yes'\|'no' }` | VOTING (elegibles) | Cambiable hasta cerrar |
+| `vote:cast` | `{ value: 'yes'\|'no'\|'unsure' }` | VOTING (elegibles) | Cambiable hasta cerrar; `unsure` ("No sé") solo con juez (ADR-015) |
+| `host:judge` | `{ mode: 'none'\|'rotate'\|'fixed', playerId? }` | LOBBY | Modo de juez y juez fijo (ADR-015) |
+| `judge:verdict` | `{ value: 'yes'\|'no' }` | JUDGING (juez; host si el juez se desconectó) | Veredicto del juez (ADR-015) |
 | `round:ready` | `{}` | REVEAL (jugadores) | "Seguimos": cuando lo mandan todos los conectados, pasa a la tabla (ADR-014) |
 | `room:add_tracks` | `{ deezerIds }` | LOBBY (jugadores) | M4: cada jugador suma sus temas; quedan a su nombre (`ownSongsLocked`). Máx. 50 por jugador |
 
@@ -481,8 +490,9 @@ Namespace `/game`. Todos los payloads definidos en `packages/shared/protocol` co
 | `buzz:won` | `{ playerId, reactionMs }` |
 | `answer:typed_result` | `{ playerId, verdict: 'correct'\|'wrong'\|'doubtful', text }` |
 | `vote:open` | `{ kind: 'hum'\|'doubtful'\|'hum_confirm', subjectId, eligibleIds, deadlineAt, typedText?, answer? }` (`typedText` solo en `doubtful`; `answer` en `doubtful` y `hum_confirm`, ADR-014) |
-| `vote:update` | `{ yes, no, eligible }` |
-| `vote:result` | `{ approved, yes, no, kind, subjectId }` |
+| `vote:update` | `{ yes, no, unsure, eligible }` |
+| `vote:result` | `{ approved, yes, no, unsure, kind, subjectId, decidedBy: 'group'\|'judge' }` |
+| `judge:track` | `{ round, track, audioUrl? }` — **solo al socket del juez** de la ronda (ADR-015) |
 | `round:reveal` | `{ track: {title, artist, cover, deezerUrl}, addedBy?, winnerId?, method, pointsAwarded, scores }` |
 | `game:over` | `{ podium, scores, matchId? }` |
 | `error` | `{ code, message }` (mensajes en rioplatense) |
@@ -647,6 +657,7 @@ Trabajar **un hito a la vez**. Al cerrar cada uno: tests verdes, deploy de previ
 | ADR-012 | Rearmar la sala después de un reinicio del server | Persistir salas en la base (M5/M6); perder la sala | `hostToken` firmado con `ROOM_SECRET` + receta en el navegador del host (`docs/adr/012-rebuild-room-after-restart.md`) |
 | ADR-013 | Playlists y álbumes de Spotify desde la página del reproductor embebido | Web API; pedir Ctrl+A/Ctrl+C (solo app de escritorio) | Importar pegando un link, sin login ni API (`docs/adr/013-spotify-playlists-from-embed-page.md`) |
 | ADR-014 | "Seguimos" entre rondas y confirmación del tarareo | Reveal con timer fijo; tarareo validado a ciegas | Que el grupo decida cuándo seguir y pueda chequear el tarareo viendo la canción (`docs/adr/014-ready-to-continue-and-hum-confirmation.md`) |
+| ADR-015 | Juez del tarareo | Confirmación del tarareo por el grupo (ADR-014) | El grupo no puede validar lo que no conoce y mostrar la canción la quema; un juez la escucha en privado y decide cuando el grupo duda (`docs/adr/015-hum-judge.md`) |
 
 ## 19. Preguntas abiertas / fuera de alcance
 - Nombre final y dominio.

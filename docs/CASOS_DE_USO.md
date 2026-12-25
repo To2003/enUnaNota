@@ -142,6 +142,7 @@
   3. Juli la canta en voz alta (o por la llamada en Modo Remoto). La app **no graba audio**.
   4. Se abre la votación para todos menos Juli (CU-19). **La respuesta NO se muestra antes de votar** (votan si suena a algo coherente con lo que sonó).
   5. Si el voto aprueba, **aparece la canción y suena**: "¿Era esta la que tarareó Juli?". Los mismos votantes confirman (CU-19; si vence el tiempo con empate o sin votos, se aprueba). ADR-014.
+  6. **Con juez (ADR-015):** no hay confirmación. Los votantes (todos menos Juli y el juez) eligen Sí / No sé / No. Si no gana claro Sí o No, "El juez está escuchando… 🎧": el juez escucha la canción en su celu, sin apuro, y dice Sí o No. No → Juli pierde 1 punto, queda bloqueada y la misma canción sigue para el resto.
 - **Post:** confirmada → suma los puntos y se revela. Rechazada en el primer voto → Juli queda bloqueada y se reabre el pulsador. Rechazada en la confirmación → "¡Era cualquiera!": Juli pierde 1 punto, la canción se quema y **se juega la misma ronda con otra canción**, con Juli bloqueada. Si no quedan canciones de reemplazo, "Nadie la sacó".
 
 ### CU-19 — Votar
@@ -151,6 +152,7 @@
   2. Elegibles = jugadores conectados menos el que respondió.
   3. Se cierra cuando: 👍 > mitad de elegibles, o 👎 ≥ mitad de elegibles, o vence el timer.
   4. Al vencer: gana 👍 si 👍 > 👎; **empate o nadie votó = rechazada**.
+- **Con juez (ADR-015):** aparece una tercera opción 🤷 "No sé". Sí o No ganan solo con más votos que cada otra opción; "No sé" ganando, cualquier empate o nadie votando → decide el juez. Las respuestas dudosas van directo al juez (el resto no ve la respuesta).
 - **Post:** si aprueba → suma punto (método `hum` o `typed_vote`). Si rechaza un **tarareo** → queda bloqueado y se reabre el pulsador. Si rechaza una **dudosa** → la canción se quema y se revela sin puntos.
 
 ### CU-20 — Extender el fragmento

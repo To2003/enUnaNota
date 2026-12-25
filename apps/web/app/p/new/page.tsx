@@ -2,7 +2,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
-import type { TrackCandidate } from '@lasaco/shared';
+import type { JudgeMode, TrackCandidate } from '@lasaco/shared';
 import { copy } from '@/lib/copy/es-AR';
 import { createRoom } from '@/lib/game/createRoom';
 import { ResolverPanel } from '@/components/music/ResolverPanel';
@@ -10,6 +10,11 @@ import { Button } from '@/components/ui/Button';
 import { Toggle } from '@/components/ui/Toggle';
 
 const ANSWER_TIMES = [10000, 15000, 20000, 30000];
+const JUDGE_MODES: Array<[JudgeMode, string, string]> = [
+  ['none', copy.judge.none, copy.judge.noneHint],
+  ['rotate', copy.judge.rotate, copy.judge.rotateHint],
+  ['fixed', copy.judge.fixed, copy.judge.fixedPickLater],
+];
 
 export default function NewMatch() {
   const router = useRouter();
@@ -20,6 +25,7 @@ export default function NewMatch() {
   const [penalty, setPenalty] = useState(false);
   const [ownLocked, setOwnLocked] = useState(true);
   const [answerTimeMs, setAnswerTimeMs] = useState(15000);
+  const [judgeMode, setJudgeMode] = useState<JudgeMode>('rotate');
   const [where, setWhere] = useState<'screen' | 'player'>('screen');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -38,6 +44,7 @@ export default function NewMatch() {
         wrongPenalty: penalty ? 1 : 0,
         ownSongsLocked: ownLocked,
         answerTimeMs,
+        judgeMode,
       },
     );
     if (!ack.ok) {
@@ -95,6 +102,28 @@ export default function NewMatch() {
               </button>
             ))}
           </div>
+        </fieldset>
+        <fieldset className="flex flex-col gap-2 rounded-2xl bg-noche-2 px-4 py-3">
+          <legend className="sr-only">{copy.judge.title}</legend>
+          <span aria-hidden>{copy.judge.title}</span>
+          <div className="grid grid-cols-3 gap-2">
+            {JUDGE_MODES.map(([mode, label]) => (
+              <button
+                key={mode}
+                type="button"
+                aria-pressed={judgeMode === mode}
+                onClick={() => setJudgeMode(mode)}
+                className={`rounded-xl py-2 font-display font-bold ${
+                  judgeMode === mode ? 'bg-violeta text-white' : 'bg-noche-3 text-niebla'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <p className="text-sm text-niebla">
+            {JUDGE_MODES.find(([mode]) => mode === judgeMode)?.[2]}
+          </p>
         </fieldset>
       </section>
 

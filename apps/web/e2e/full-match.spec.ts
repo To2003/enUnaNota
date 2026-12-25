@@ -78,6 +78,7 @@ test('screen + 3 players play a full match (hum, vote, wrong answer, skip)', asy
   await search.click();
   await expect(screen.getByText(`${links.length} canciones listas`)).toBeVisible();
   await screen.getByRole('slider').fill('3');
+  await screen.getByRole('button', { name: 'Sin juez' }).click();
   await shot(screen, '02-new');
   await screen.getByRole('button', { name: 'Crear sala' }).click();
   await screen.waitForURL(/\/p\/[A-Z]{6}\/screen$/);
@@ -201,5 +202,65 @@ test('screen + 3 players play a full match (hum, vote, wrong answer, skip)', asy
   await expect(screen.getByText(`Canción 1 de ${Math.min(3, links.length - 4)}`)).toBeVisible({
     timeout: 20_000,
   });
+  expect(consoleErrors, consoleErrors.join('\n')).toEqual([]);
+});
+
+test('a fixed judge sees the song privately and settles an unsure hum (ADR-015)', async ({
+  browser,
+}) => {
+  const screenCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const screen = await screenCtx.newPage();
+  watchConsole(screen, 'screen');
+  await screen.goto('/p/new');
+  const search = screen.getByRole('button', { name: 'Buscar canciones' });
+  await expect(async () => {
+    await screen.getByRole('textbox').first().fill(links.join('\n'));
+    await expect(search).toBeEnabled({ timeout: 1000 });
+  }).toPass();
+  await search.click();
+  await expect(screen.getByText(`${links.length} canciones listas`)).toBeVisible();
+  await screen.getByRole('slider').fill('3');
+  await screen.getByRole('button', { name: 'Fijo' }).click();
+  await screen.getByRole('button', { name: 'Crear sala' }).click();
+  await screen.waitForURL(/\/p\/[A-Z]{6}\/screen$/);
+  const code = screen.url().match(/\/p\/([A-Z]{6})\/screen/)?.[1] ?? '';
+  await screen.getByRole('button', { name: /Tocá para activar el sonido/ }).click();
+
+  const juli = await newPlayer(browser, code, 'Juli', true);
+  const tomi = await newPlayer(browser, code, 'Tomi');
+  const caro = await newPlayer(browser, code, 'Caro', true);
+  await expect(screen.getByText('3 jugadores')).toBeVisible();
+
+  // The host picks the judge in the lobby; until then the game cannot start.
+  await expect(screen.getByText('Elegí quién es el juez.')).toBeVisible();
+  await screen.getByRole('button', { name: 'Caro', exact: true }).click();
+  await expect(screen.getByText('Elegí quién es el juez.')).toBeHidden();
+  await shot(screen, '20-screen-lobby-judge');
+  await screen.getByRole('button', { name: 'Arrancar' }).click();
+
+  // Caro judges: no buzzer, the song covered until she shows it, and its audio on her phone.
+  await expect(caro.getByText('Sos el juez de esta ronda')).toBeVisible({ timeout: 20_000 });
+  await expect(caro.getByRole('button', { name: '¡YO!' })).toHaveCount(0);
+  await expect(screen.getByText('Juez: Caro')).toBeVisible();
+  await expect(caro.getByText('La canción era')).toHaveCount(0);
+  await caro.getByRole('button', { name: 'Ver la canción' }).click();
+  await expect(caro.getByText('La canción era')).toBeVisible();
+  await expect(caro.locator('audio')).toHaveAttribute('src', /^blob:/);
+  await shot(caro, '21-judge-panel');
+  await expect(juli.getByText('La canción era')).toHaveCount(0);
+
+  // Juli hums, Tomi does not know: the judge decides.
+  await buzzWhenReady(juli);
+  await juli.getByRole('button', { name: 'La tarareo 🎤' }).click();
+  await expect(tomi.getByRole('button', { name: '🤷 No sé' })).toBeVisible();
+  await shot(tomi, '22-player-vote-unsure');
+  await tomi.getByRole('button', { name: '🤷 No sé' }).click();
+  await expect(screen.getByText('Caro está escuchando… 🎧')).toBeVisible();
+  await expect(tomi.getByText('Caro está escuchando… 🎧')).toBeVisible();
+  await shot(screen, '23-screen-judging');
+  await shot(caro, '24-judge-decision');
+  await caro.getByRole('button', { name: '👍 La pegó' }).click();
+  await expect(screen.getByText('El juez dijo que sí')).toBeVisible();
+  await expect(screen.getByText(/La sacó Juli tarareando/)).toBeVisible();
   expect(consoleErrors, consoleErrors.join('\n')).toEqual([]);
 });

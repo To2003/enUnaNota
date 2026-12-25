@@ -223,6 +223,8 @@ export function registerGameHandlers(
         isHost,
         snapshot: target.snapshot(),
       });
+      // A judge who comes back needs the song again (ADR-015).
+      target.sendJudgeTrack(playerId);
     });
 
     on('room:leave', () => {
@@ -316,6 +318,20 @@ export function registerGameHandlers(
     on('vote:cast', ({ value }) => {
       if (!room || !member?.playerId || !voteLimit.take('vote')) return;
       room.dispatch({ type: 'VOTE', playerId: member.playerId, value }, socket);
+    });
+
+    on('host:judge', ({ mode, playerId }, ack) =>
+      hostAction(ack, (r) =>
+        r.dispatch({ type: 'SET_JUDGE', mode, judgeId: playerId ?? null }, socket),
+      ),
+    );
+
+    on('judge:verdict', ({ value }) => {
+      if (!room || !member || !voteLimit.take('vote')) return;
+      room.dispatch(
+        { type: 'JUDGE_VERDICT', playerId: member.playerId, asHost: member.isHost, value },
+        socket,
+      );
     });
 
     on('round:ready', () => {

@@ -1,12 +1,14 @@
 import type { MatchSettings } from '../types/settings';
 import type {
   Avatar,
+  JudgeMode,
   LockReason,
   Phase,
   RoundMethod,
   Standing,
   Verdict,
   VoteKind,
+  VoteValue,
 } from '../types/public-state';
 import type { ServerMessage } from '../protocol/events';
 import type { ErrorCode } from '../protocol/errors';
@@ -81,7 +83,7 @@ export interface VoteRec {
   kind: VoteKind;
   subjectId: string;
   eligible: string[];
-  votes: Record<string, 'yes' | 'no'>;
+  votes: Record<string, VoteValue>;
   typedText?: string;
 }
 
@@ -113,6 +115,8 @@ export interface RoundRec {
   result: RoundResult | null;
   /** Players who pressed "seguimos" during REVEAL (ADR-014). */
   ready: string[];
+  /** Who settles hums and doubtful answers this round (ADR-015). */
+  judgeId: string | null;
 }
 
 export interface EngineState {
@@ -125,6 +129,8 @@ export interface EngineState {
   played: string[];
   /** Songs shown and taken out of this match by a failed hum confirmation (ADR-014). */
   burned: EngineTrack[];
+  /** Next turn of the rotating judge (ADR-015). */
+  judgeTurn: number;
   players: PlayerRec[];
   round: RoundRec | null;
   history: RoundResult[];
@@ -148,7 +154,14 @@ export type EngineAction =
   | { type: 'BUZZ'; playerId: string; latencyMs: number }
   | { type: 'ANSWER_TYPED'; playerId: string; text: string }
   | { type: 'ANSWER_HUM'; playerId: string }
-  | { type: 'VOTE'; playerId: string; value: 'yes' | 'no' }
+  | { type: 'VOTE'; playerId: string; value: VoteValue }
+  /** Lobby: how hums are judged and, for a fixed judge, who (ADR-015). */
+  | { type: 'SET_JUDGE'; mode: JudgeMode; judgeId: string | null }
+  /**
+   * The judge's call in JUDGING. asHost: the host decides because the judge dropped
+   * (never on their own answer).
+   */
+  | { type: 'JUDGE_VERDICT'; playerId: string | null; asHost: boolean; value: 'yes' | 'no' }
   /** "Seguimos": the player is ready for the next round (REVEAL, ADR-014). */
   | { type: 'READY'; playerId: string }
   | { type: 'PAUSE' }
@@ -163,6 +176,8 @@ export type Effect =
   | { type: 'emit'; msg: ServerMessage }
   /** The server creates audio tokens for the devices that play and sends `round:intro`. */
   | { type: 'prepare_audio'; round: number; trackId: string }
+  /** Tell the judge (only them) which song is playing, with audio to listen to (ADR-015). */
+  | { type: 'judge_track'; round: number; playerId: string; trackId: string }
   /** level = null → reveal playback. */
   | {
       type: 'play';

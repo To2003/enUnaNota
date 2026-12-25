@@ -1,6 +1,7 @@
 import {
   createEngine,
   errorPayload,
+  publicTrack,
   reduce,
   toPublicState,
   type EngineAction,
@@ -98,6 +99,9 @@ export class Room {
         case 'prepare_audio':
           this.prepareAudio(e.round, e.trackId);
           break;
+        case 'judge_track':
+          this.sendJudgeTrack(e.playerId);
+          break;
         case 'play':
           this.ns.to(this.audioRoom).emit('snippet:play', {
             round: e.round,
@@ -157,6 +161,24 @@ export class Room {
       }
     }
     if (players.size === 0) queueMicrotask(() => this.dispatch({ type: 'AUDIO_LOADED', round }));
+  }
+
+  /**
+   * ADR-015: the round's judge (and nobody else) gets the song and a one-use audio url to
+   * listen to it on their phone.
+   */
+  sendJudgeTrack(playerId: string | null) {
+    const r = this.state.round;
+    if (!playerId || !r || r.judgeId !== playerId) return;
+    if (this.state.phase === 'LOBBY' || this.state.phase === 'GAME_OVER') return;
+    const deezerId = Number(r.track.id);
+    for (const socket of this.socketsOf(playerId)) {
+      socket.emit('judge:track', {
+        round: r.index + 1,
+        track: publicTrack(r.track),
+        ...(Number.isFinite(deezerId) ? { audioUrl: `/audio/${this.tokens.issue(deezerId)}` } : {}),
+      });
+    }
   }
 
   onAudioLoaded(member: Member, round: number) {

@@ -22,7 +22,7 @@ type Reduce = (state: EngineState, action: EngineAction, ctx: { now: number; rng
 3. Toda transición nueva se agrega al diagrama de SPEC §7 en el mismo PR.
 4. Los ids de timers son fijos por fase: `intro`, `snippet_end`, `extend`, `give_up`, `buzz_window`, `answer`, `vote`, `scoreboard`. `REVEAL` no tiene timer: espera el `READY` de todos los conectados o `NEXT` del host (ADR-014). Al salir de una fase, **cancelar** sus timers.
 5. `PAUSED` guarda `remainingMs` de cada timer activo y los reprograma al reanudar.
-6. El estado privado (track con título) nunca se incluye en efectos `broadcast` salvo en `round:reveal` y en los votos que tienen que mostrar la respuesta (`doubtful`, `hum_confirm`).
+6. El estado privado (track con título) nunca se incluye en efectos `broadcast` salvo en `round:reveal` y en los votos que tienen que mostrar la respuesta (`doubtful`, `hum_confirm`), y en el efecto `judge_track`, que el server manda solo al socket del juez (ADR-015). Con juez, el voto dudoso no expone `answer`.
 
 ## Casos borde que siempre tienen que tener test
 - Buzz simultáneo dentro de la ventana de 150 ms con distintas latencias.
@@ -31,6 +31,7 @@ type Reduce = (state: EngineState, action: EngineAction, ctx: { now: number; rng
 - Voto con 1, 2 y 7 elegibles; empate; nadie vota; un votante se desconecta durante el voto.
 - Respuesta dudosa aprobada (método `typed_vote`) y rechazada.
 - Tarareo confirmado, rechazado en la confirmación (misma ronda con otra canción, -1, `hum_fake`) y sin canción de reemplazo (ADR-014).
+- Juez (ADR-015): fijo/rotativo/quien subió la canción, Sí / No sé / No con empates, `JUDGING` sin tiempo, dudosa directo al juez, juez desconectado → host.
 - "Seguimos" con alguien que se desconecta, con nadie conectado y durante la pausa.
 - Extensión por todos los niveles y abandono.
 - Jugador que se desconecta siendo el ganador del toque → se trata como timeout de respuesta.

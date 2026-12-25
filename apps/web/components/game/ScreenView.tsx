@@ -4,12 +4,14 @@ import { useEffect, useState } from 'react';
 import type { PublicPlayer, PublicRoomState } from '@lasaco/shared';
 import { copy } from '@/lib/copy/es-AR';
 import { audio } from '@/lib/audio/engine';
-import { useGame } from '@/lib/game/store';
+import { contenders, useGame } from '@/lib/game/store';
 import { useMomentFlash } from '@/lib/game/useMomentFlash';
 import type { useRoom } from '@/lib/game/useRoom';
 import { Avatar } from './Avatar';
 import { Countdown } from './Countdown';
 import { HostControls } from './HostControls';
+import { JudgeControls, judgeBlocker } from './JudgeControls';
+import { JudgeDecision, hostMustJudge } from './JudgePanel';
 import { LevelPills } from './LevelPills';
 import { Podium } from './Podium';
 import { QrCode } from './QrCode';
@@ -65,6 +67,11 @@ export function ScreenView({ actions }: { actions: Actions }) {
           La<span className="text-rosa">Saco</span>
         </span>
         <div className="flex items-center gap-6 font-display text-2xl font-bold text-niebla">
+          {s.judgeId && (
+            <span className="text-violeta-claro">
+              {copy.judge.is(player(s, s.judgeId)?.name ?? '')}
+            </span>
+          )}
           {s.phase !== 'LOBBY' && s.round > 0 && (
             <span className="tabular-nums">{copy.game.round(s.round, s.totalRounds)}</span>
           )}
@@ -95,9 +102,13 @@ export function ScreenView({ actions }: { actions: Actions }) {
                 ? copy.game.wrongAnswer(player(s, wrongFlash.playerId)?.name ?? '', wrongFlash.text)
                 : fakeHum
                   ? copy.game.humFake(player(s, voteFlash.subjectId)?.name ?? '')
-                  : voteFlash?.approved
-                    ? copy.game.approved
-                    : copy.game.rejected}
+                  : voteFlash?.decidedBy === 'judge'
+                    ? voteFlash.approved
+                      ? copy.judge.saidYes
+                      : copy.judge.saidNo
+                    : voteFlash?.approved
+                      ? copy.game.approved
+                      : copy.game.rejected}
             </motion.p>
           )}
         </AnimatePresence>
@@ -182,8 +193,39 @@ function Stage({ s, isHost, actions }: { s: PublicRoomState; isHost: boolean; ac
             </h1>
           </div>
           {v.answer && <TrackCard track={v.answer} big />}
-          <VoteBars yes={v.yes} no={v.no} eligible={v.eligibleIds.length} big />
+          <VoteBars
+            yes={v.yes}
+            no={v.no}
+            {...(s.judgeId ? { unsure: v.unsure } : {})}
+            eligible={v.eligibleIds.length}
+            big
+          />
           <Countdown deadlineAt={v.deadlineAt} totalMs={s.settings.voteTimeMs} size={100} />
+        </div>
+      );
+    }
+    case 'JUDGING': {
+      const v = s.vote;
+      if (!v) return null;
+      if (hostMustJudge(s, isHost, null))
+        return (
+          <div className="w-full max-w-2xl">
+            <JudgeDecision s={s} onVerdict={actions.judgeVerdict} asHost />
+          </div>
+        );
+      const judge = player(s, s.judgeId);
+      const subject = player(s, v.subjectId);
+      return (
+        <div className="flex flex-col items-center gap-8 text-center">
+          {judge && <Avatar avatar={judge.avatar} size="xl" />}
+          <h1 className="font-display text-7xl font-extrabold leading-tight">
+            {copy.judge.listening(judge?.name ?? '')}
+          </h1>
+          <p className="text-3xl text-niebla">
+            {v.kind === 'doubtful'
+              ? copy.game.doubtful(subject?.name ?? '', v.typedText ?? '')
+              : copy.game.humming(subject?.name ?? '')}
+          </p>
         </div>
       );
     }
@@ -204,7 +246,7 @@ function Stage({ s, isHost, actions }: { s: PublicRoomState; isHost: boolean; ac
       return (
         <div className="flex w-full max-w-3xl flex-col gap-6">
           <h1 className="font-display text-6xl font-extrabold">{copy.game.scoreboard}</h1>
-          <Standings players={s.players} big limit={8} />
+          <Standings players={contenders(s)} big limit={8} />
         </div>
       );
     case 'PAUSED':
@@ -288,11 +330,12 @@ function ScreenLobby({
           </AnimatePresence>
         </ul>
         {s.players.length === 0 && <p className="text-2xl text-niebla">{copy.lobby.waitingHost}</p>}
+        {isHost && <JudgeControls s={s} setJudge={actions.host.setJudge} big />}
         {isHost && (
           <StartControls
             s={s}
             start={actions.host.start}
-            blocker={connected < 1 ? copy.lobby.needPlayer : null}
+            blocker={connected < 1 ? copy.lobby.needPlayer : judgeBlocker(s)}
             big
           />
         )}
