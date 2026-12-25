@@ -1,6 +1,6 @@
 'use client';
 import { create } from 'zustand';
-import type { ErrorCode, PublicRoomState, ServerPayloads } from '@lasaco/shared';
+import type { ErrorCode, PublicRoomState, ServerPayloads, VoteValue } from '@lasaco/shared';
 
 export type Moment =
   | { type: 'buzz:won'; payload: ServerPayloads['buzz:won'] }
@@ -18,7 +18,9 @@ export interface GameState {
   status: 'idle' | 'joining' | 'joined' | 'reconnecting' | 'lost' | 'error';
   error: { code: ErrorCode | 'UNKNOWN'; message: string } | null;
   moment: (Moment & { id: number }) | null;
-  myVote: 'yes' | 'no' | null;
+  myVote: VoteValue | null;
+  /** Only on the judge's phone (ADR-015): the song of the round they judge. */
+  judgeTrack: ServerPayloads['judge:track'] | null;
   connected: boolean;
 }
 
@@ -33,12 +35,19 @@ export const useGame = create<GameState>(() => ({
   error: null,
   moment: null,
   myVote: null,
+  judgeTrack: null,
   connected: false,
 }));
 
 let momentId = 0;
 export function pushMoment(m: Moment) {
   useGame.setState({ moment: { ...m, id: ++momentId } });
+}
+
+/** Players who compete: a fixed judge only conducts (ADR-015). */
+export function contenders(s: PublicRoomState) {
+  const { judgeMode, judgeId } = s.settings;
+  return s.players.filter((p) => !(judgeMode === 'fixed' && p.id === judgeId));
 }
 
 /** Players sorted for tables. */

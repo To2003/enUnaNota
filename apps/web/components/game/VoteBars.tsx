@@ -3,11 +3,14 @@ import { copy } from '@/lib/copy/es-AR';
 export function VoteBars({
   yes,
   no,
+  unsure,
   eligible,
   big = false,
 }: {
   yes: number;
   no: number;
+  /** "No sé" (only with a judge, ADR-015). */
+  unsure?: number;
   eligible: number;
   big?: boolean;
 }) {
@@ -33,6 +36,7 @@ export function VoteBars({
   return (
     <div className="flex w-full flex-col gap-3" aria-live="polite">
       {bar(yes, 'var(--color-lima)', copy.game.voteYes)}
+      {unsure !== undefined && bar(unsure, 'var(--color-niebla)', copy.game.voteUnsure)}
       {bar(no, 'var(--color-rojo)', copy.game.voteNo)}
     </div>
   );

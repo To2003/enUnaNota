@@ -1,6 +1,6 @@
 'use client';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
-import type { Avatar, ErrorCode, JoinAck } from '@lasaco/shared';
+import type { Avatar, ErrorCode, JoinAck, JudgeMode, VoteValue } from '@lasaco/shared';
 import { getSocket } from './socket';
 import { pushMoment, useGame } from './store';
 import { storage } from './storage';
@@ -87,6 +87,7 @@ export function useRoom(code: string, role: 'player' | 'screen') {
     );
     socket.on('vote:open', () => useGame.setState({ myVote: null }));
     socket.on('vote:result', (payload) => pushMoment({ type: 'vote:result', payload }));
+    socket.on('judge:track', (judgeTrack) => useGame.setState({ judgeTrack }));
     socket.on('round:reveal', (payload) => pushMoment({ type: 'round:reveal', payload }));
     socket.on('error', ({ code: errCode, message }) => {
       if (errCode === 'KICKED' || errCode === 'REPLACED') {
@@ -111,6 +112,7 @@ export function useRoom(code: string, role: 'player' | 'screen') {
         'answer:typed_result',
         'vote:open',
         'vote:result',
+        'judge:track',
         'round:reveal',
         'error',
       ] as const) {
@@ -125,11 +127,12 @@ export function useRoom(code: string, role: 'player' | 'screen') {
       buzz: () => getSocket().socket.emit('buzz', { clientSeq: ++seq.current }),
       typed: (text: string) => getSocket().socket.emit('answer:typed', { text }),
       hum: () => getSocket().socket.emit('answer:hum', {}),
-      vote: (value: 'yes' | 'no') => {
+      vote: (value: VoteValue) => {
         useGame.setState({ myVote: value });
         getSocket().socket.emit('vote:cast', { value });
       },
       ready: () => getSocket().socket.emit('round:ready', {}),
+      judgeVerdict: (value: 'yes' | 'no') => getSocket().socket.emit('judge:verdict', { value }),
       audioReady: (unlocked: boolean) => getSocket().socket.emit('audio:ready', { unlocked }),
       audioLoaded: (round: number) => getSocket().socket.emit('audio:loaded', { round }),
       addTracks: (deezerIds: number[]) =>
@@ -143,6 +146,8 @@ export function useRoom(code: string, role: 'player' | 'screen') {
         skip: () => getSocket().socket.emit('host:skip', {}),
         next: () => getSocket().socket.emit('host:next', {}),
         kick: (playerId: string) => getSocket().socket.emit('host:kick', { playerId }),
+        setJudge: (mode: JudgeMode, playerId: string | null = null) =>
+          getSocket().socket.timeout(5000).emitWithAck('host:judge', { mode, playerId }),
       },
     }),
     [],

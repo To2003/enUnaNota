@@ -1,9 +1,9 @@
 'use client';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
-import type { PublicPlayer, PublicRoomState } from '@lasaco/shared';
+import type { PublicPlayer, PublicRoomState, VoteValue } from '@lasaco/shared';
 import { copy } from '@/lib/copy/es-AR';
-import { me as selectMe, useGame } from '@/lib/game/store';
+import { contenders, me as selectMe, useGame } from '@/lib/game/store';
 import { useMomentFlash } from '@/lib/game/useMomentFlash';
 import { useServerNow } from '@/lib/game/useServerNow';
 import type { useRoom } from '@/lib/game/useRoom';
@@ -12,6 +12,8 @@ import { Avatar } from './Avatar';
 import { Buzzer, type BuzzerState } from './Buzzer';
 import { Countdown } from './Countdown';
 import { HostControls } from './HostControls';
+import { JudgeControls, judgeBlocker } from './JudgeControls';
+import { JudgeDecision, JudgePanel, hostMustJudge } from './JudgePanel';
 import { AddSongs, PlayerList, ScreenLink } from './Lobby';
 import { Podium } from './Podium';
 import { ReadyButton } from './ReadyBar';
@@ -28,7 +30,17 @@ const lockText = {
   own: copy.game.lockedOwn,
   spam: copy.game.lockedSpam,
   hum_fake: copy.game.lockedHumFake,
+  judge: copy.game.lockedJudge,
 } as const;
+
+const JUDGE_SEES = new Set([
+  'ROUND_INTRO',
+  'SNIPPET_PLAYING',
+  'BUZZ_WAIT',
+  'BUZZ_RESOLVING',
+  'ANSWERING',
+  'VOTING',
+]);
 
 function nameOf(s: PublicRoomState, id: string | null | undefined): PublicPlayer | undefined {
   return s.players.find((p) => p.id === id);
@@ -110,8 +122,27 @@ function Phase({
   meP: PublicPlayer;
   actions: Actions;
   isHost: boolean;
-  myVote: 'yes' | 'no' | null;
+  myVote: VoteValue | null;
 }) {
+  // ADR-015: the judge follows the round from their own panel instead of the buzzer.
+  if (s.judgeId === meP.id && JUDGE_SEES.has(s.phase)) {
+    return (
+      <div className="flex w-full flex-col items-center gap-5">
+        {s.phase === 'VOTING' && s.vote && (
+          <>
+            <p className="text-center font-bold text-niebla">{copy.judge.waitingJudge}</p>
+            <VoteBars
+              yes={s.vote.yes}
+              no={s.vote.no}
+              unsure={s.vote.unsure}
+              eligible={s.vote.eligibleIds.length}
+            />
+          </>
+        )}
+        <JudgePanel s={s} />
+      </div>
+    );
+  }
   switch (s.phase) {
     case 'LOBBY':
       return <PlayerLobby s={s} meP={meP} actions={actions} isHost={isHost} />;
@@ -128,6 +159,26 @@ function Phase({
       );
     case 'VOTING':
       return <VotePhase s={s} meP={meP} myVote={myVote} onVote={actions.vote} />;
+    case 'JUDGING': {
+      if (s.judgeId === meP.id)
+        return (
+          <div className="flex w-full flex-col items-center gap-6">
+            <JudgeDecision s={s} onVerdict={actions.judgeVerdict} />
+            <JudgePanel s={s} />
+          </div>
+        );
+      if (hostMustJudge(s, isHost, meP.id))
+        return <JudgeDecision s={s} onVerdict={actions.judgeVerdict} asHost />;
+      const judge = nameOf(s, s.judgeId);
+      return (
+        <div className="flex flex-col items-center gap-4 text-center">
+          {judge && <Avatar avatar={judge.avatar} size="xl" />}
+          <p className="font-display text-3xl font-extrabold">
+            {copy.judge.listening(judge?.name ?? '')}
+          </p>
+        </div>
+      );
+    }
     case 'REVEAL':
       return s.reveal ? (
         <div className="flex w-full flex-col items-center gap-8">
@@ -139,7 +190,7 @@ function Phase({
       return (
         <div className="flex w-full flex-col gap-4">
           <h2 className="font-display text-3xl font-extrabold">{copy.game.scoreboard}</h2>
-          <Standings players={s.players} highlightId={meP.id} />
+          <Standings players={contenders(s)} highlightId={meP.id} />
           <p className="text-center text-niebla">{copy.game.nextSong}</p>
         </div>
       );
@@ -155,7 +206,7 @@ function Phase({
         <div className="flex w-full flex-col gap-8">
           {s.standings && <Podium standings={s.standings} />}
           <Standings
-            players={s.players}
+            players={contenders(s)}
             highlightId={meP.id}
             order={s.standings?.map((x) => x.playerId)}
           />
@@ -186,7 +237,7 @@ function PlayerLobby({
   actions: Actions;
   isHost: boolean;
 }) {
-  const blocker = s.screens.connected === 0 ? copy.lobby.needScreen : null;
+  const blocker = s.screens.connected === 0 ? copy.lobby.needScreen : judgeBlocker(s);
   return (
     <div className="flex w-full flex-col gap-5">
       <div className="text-center">
@@ -220,6 +271,7 @@ function PlayerLobby({
       {isHost && (
         <div className="flex flex-col gap-3">
           {s.screens.connected === 0 && <ScreenLink code={s.code} />}
+          <JudgeControls s={s} setJudge={actions.host.setJudge} />
           <StartControls s={s} start={actions.host.start} blocker={blocker} />
         </div>
       )}
@@ -357,11 +409,13 @@ function VotePhase({
 }: {
   s: PublicRoomState;
   meP: PublicPlayer;
-  myVote: 'yes' | 'no' | null;
-  onVote: (v: 'yes' | 'no') => void;
+  myVote: VoteValue | null;
+  onVote: (v: VoteValue) => void;
 }) {
   const vote = s.vote;
   const canVote = !!vote && vote.eligibleIds.includes(meP.id) && !myVote;
+  // ADR-015: with a judge there is a "No sé" that hands the decision to them.
+  const judged = !!s.judgeId;
   const onVoteRef = useRef(onVote);
   useEffect(() => {
     onVoteRef.current = onVote;
@@ -371,10 +425,11 @@ function VotePhase({
     const onKey = (e: KeyboardEvent) => {
       if (e.key === '1') onVoteRef.current('yes');
       if (e.key === '2') onVoteRef.current('no');
+      if (e.key === '3' && judged) onVoteRef.current('unsure');
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [canVote]);
+  }, [canVote, judged]);
   if (!vote) return null;
   const subject = nameOf(s, vote.subjectId);
   const mine = vote.subjectId === meP.id;
@@ -397,7 +452,7 @@ function VotePhase({
       <p className="font-display text-2xl font-bold leading-snug">{question}</p>
       {vote.answer && <TrackCard track={vote.answer} />}
       {canVote ? (
-        <div className="grid w-full grid-cols-2 gap-3">
+        <div className={`grid w-full gap-3 ${judged ? 'grid-cols-3' : 'grid-cols-2'}`}>
           <button
             type="button"
             onClick={() => onVote('yes')}
@@ -405,6 +460,15 @@ function VotePhase({
           >
             {copy.game.voteYes}
           </button>
+          {judged && (
+            <button
+              type="button"
+              onClick={() => onVote('unsure')}
+              className="min-h-28 rounded-3xl bg-noche-3 font-display text-2xl font-extrabold text-humo shadow-[0_6px_0_#1e1b4b] active:translate-y-1 active:shadow-[0_2px_0_#1e1b4b]"
+            >
+              {copy.game.voteUnsure}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => onVote('no')}
@@ -416,7 +480,12 @@ function VotePhase({
       ) : (
         <>
           {myVote && <p className="text-niebla">{copy.game.voted}</p>}
-          <VoteBars yes={vote.yes} no={vote.no} eligible={vote.eligibleIds.length} />
+          <VoteBars
+            yes={vote.yes}
+            no={vote.no}
+            {...(judged ? { unsure: vote.unsure } : {})}
+            eligible={vote.eligibleIds.length}
+          />
         </>
       )}
       <Countdown deadlineAt={vote.deadlineAt} totalMs={s.settings.voteTimeMs} size={56} />
