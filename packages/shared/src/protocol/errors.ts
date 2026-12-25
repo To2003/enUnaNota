@@ -14,6 +14,8 @@ export const ERROR_MESSAGES = {
   NO_SCREEN: 'Falta la Pantalla: abrila en la compu o la tele',
   NOT_YOUR_TURN: 'No te toca responder',
   NOT_ELIGIBLE: 'En esta no votás vos',
+  NO_JUDGE: 'Elegí quién es el juez (tiene que estar conectado y jugar alguien más)',
+  NOT_JUDGE: 'Esto lo decide el juez',
   TYPING_DISABLED: 'En esta partida no se escribe, tarareala',
   HUMMING_DISABLED: 'En esta partida no vale tararear',
   RATE_LIMITED: 'Pará un poco, che',

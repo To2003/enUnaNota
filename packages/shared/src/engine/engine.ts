@@ -3,9 +3,11 @@ import type { MatchSettings } from '../types/settings';
 import type {
   LockReason,
   PublicTrack,
+  JudgeMode,
   RoundMethod,
   Standing,
   VoteKind,
+  VoteValue,
 } from '../types/public-state';
 import type { ServerMessage } from '../protocol/events';
 import type { ErrorCode } from '../protocol/errors';
@@ -43,6 +45,7 @@ const ROUND_PHASES = new Set([
   'BUZZ_RESOLVING',
   'ANSWERING',
   'VOTING',
+  'JUDGING',
 ]);
 const PAUSABLE = new Set([...ROUND_PHASES, 'REVEAL', 'SCOREBOARD']);
 
@@ -67,6 +70,7 @@ export function createEngine(opts: {
     queue: [],
     played: [],
     burned: [],
+    judgeTurn: 0,
     players: [],
     round: null,
     history: [],
@@ -106,10 +110,16 @@ function average(xs: number[]): number | null {
   return xs.length ? Math.round(xs.reduce((a, b) => a + b, 0) / xs.length) : null;
 }
 
-/** SPEC §3.3: score desc, then lower average reaction on correct answers; full ties share. */
-export function computeStandings(players: PlayerRec[]): Standing[] {
+/**
+ * SPEC §3.3: score desc, then lower average reaction on correct answers; full ties share.
+ * A fixed judge does not play, so they are left out (ADR-015).
+ */
+export function computeStandings(
+  players: PlayerRec[],
+  fixedJudgeId: string | null = null,
+): Standing[] {
   const rows = players
-    .filter((p) => !p.left)
+    .filter((p) => !p.left && p.id !== fixedJudgeId)
     .map((p) => ({ p, avg: average(p.stats.reactions) }))
     .sort(
       (a, b) =>
@@ -308,6 +318,10 @@ function handle(tx: Tx, a: EngineAction): void {
     }
     case 'VOTE':
       return castVote(tx, a.playerId, a.value);
+    case 'SET_JUDGE':
+      return setJudge(tx, a.mode, a.judgeId);
+    case 'JUDGE_VERDICT':
+      return judgeVerdict(tx, a.playerId, a.asHost, a.value);
     case 'READY':
       return ready(tx, a.playerId);
     case 'PAUSE':
@@ -363,6 +377,7 @@ function onTimer(tx: Tx, id: TimerId): void {
     case 'vote': {
       const v = r?.vote;
       if (!v) return;
+      if (r.judgeId) return settleWithJudge(tx);
       const { yes, no } = tally(v.votes);
       // The hum was already approved once: a tie (or nobody voting) keeps it (ADR-014).
       return resolveVote(tx, v.kind === 'hum_confirm' ? yes >= no : yes > no);
@@ -383,6 +398,11 @@ function start(tx: Tx, skipPlayed: boolean): void {
   const played = new Set(s.played);
   const pool = skipPlayed ? s.pool.filter((t) => !played.has(t.id)) : [...s.pool];
   if (!pool.length) return tx.error('NO_FRESH_TRACKS');
+  if (s.settings.judgeMode === 'fixed') {
+    const judge = s.settings.judgeId ? tx.player(s.settings.judgeId) : undefined;
+    const others = tx.connected().filter((p) => p.id !== judge?.id);
+    if (!judge?.connected || others.length < 1) return tx.error('NO_JUDGE');
+  }
   if (s.config.shuffle) {
     for (let i = pool.length - 1; i > 0; i--) {
       const j = Math.floor(tx.rng() * (i + 1));
@@ -394,6 +414,7 @@ function start(tx: Tx, skipPlayed: boolean): void {
   s.queue = pool.slice(0, Math.min(s.settings.songCount, pool.length));
   s.history = [];
   s.burned = [];
+  s.judgeTurn = 0;
   beginRound(tx, 0);
 }
 
@@ -432,6 +453,8 @@ function beginRound(tx: Tx, index: number, extraLocks: Record<string, LockReason
     if (uploader && others.length > 0) locks[uploader.id] = 'own';
   }
   Object.assign(locks, extraLocks);
+  const judgeId = pickJudge(tx, track);
+  if (judgeId) locks[judgeId] = 'judge';
   s.round = {
     index,
     track,
@@ -448,10 +471,40 @@ function beginRound(tx: Tx, index: number, extraLocks: Record<string, LockReason
     lastTyped: null,
     result: null,
     ready: [],
+    judgeId,
   };
   s.phase = 'ROUND_INTRO';
   tx.fx.push({ type: 'prepare_audio', round: index + 1, trackId: track.id });
+  if (judgeId)
+    tx.fx.push({ type: 'judge_track', round: index + 1, playerId: judgeId, trackId: track.id });
   tx.schedule('intro', s.config.introMs);
+}
+
+/**
+ * ADR-015. fixed: the chosen player. rotate: whoever added the song if they are here, otherwise
+ * the next connected player in join order. Nobody left to play → no judge this round.
+ */
+function pickJudge(tx: Tx, track: EngineTrack): string | null {
+  const s = tx.s;
+  const connected = tx.connected();
+  if (connected.length < 2) return null;
+  if (s.settings.judgeMode === 'fixed') {
+    const judge = s.settings.judgeId ? tx.player(s.settings.judgeId) : undefined;
+    return judge ? judge.id : null;
+  }
+  if (s.settings.judgeMode !== 'rotate') return null;
+  const uploader = track.addedBy ? connected.find((p) => p.id === track.addedBy) : undefined;
+  if (uploader) return uploader.id;
+  const judge = connected[s.judgeTurn % connected.length];
+  s.judgeTurn++;
+  return judge?.id ?? null;
+}
+
+function setJudge(tx: Tx, mode: JudgeMode, judgeId: string | null): void {
+  const s = tx.s;
+  if (s.phase !== 'LOBBY') return tx.error('WRONG_PHASE');
+  if (mode === 'fixed' && judgeId && !tx.player(judgeId)) return tx.error('NO_JUDGE');
+  s.settings = { ...s.settings, judgeMode: mode, judgeId: mode === 'fixed' ? judgeId : null };
 }
 
 function startSnippet(tx: Tx, level: number): void {
@@ -575,7 +628,10 @@ function gameOver(tx: Tx): void {
   const s = tx.s;
   tx.cancelAll();
   s.phase = 'GAME_OVER';
-  const standings = computeStandings(s.players);
+  const standings = computeStandings(
+    s.players,
+    s.settings.judgeMode === 'fixed' ? s.settings.judgeId : null,
+  );
   s.standings = standings;
   tx.emit({ event: 'game:over', payload: { podium: standings.slice(0, 3), scores: standings } });
   tx.fx.push({
@@ -647,6 +703,11 @@ function answerTyped(tx: Tx, playerId: string, rawText: string): void {
   tx.emit({ event: 'answer:typed_result', payload: { playerId, verdict, text } });
   if (verdict === 'correct') return award(tx, playerId, 'typed');
   if (verdict === 'wrong') return wrong(tx, playerId);
+  // ADR-015: with a judge, only they see the answer, so the song is not burned for the rest.
+  if (r.judgeId) {
+    r.vote = null;
+    return toJudging(tx, 'doubtful', playerId, text);
+  }
   openVote(tx, 'doubtful', playerId, text);
 }
 
@@ -656,7 +717,7 @@ function openVote(tx: Tx, kind: VoteKind, subjectId: string, typedText?: string)
   tx.cancel('answer');
   const eligible = tx
     .connected()
-    .filter((p) => p.id !== subjectId)
+    .filter((p) => p.id !== subjectId && p.id !== r.judgeId)
     .map((p) => p.id);
   r.vote = {
     kind,
@@ -681,46 +742,103 @@ function openVote(tx: Tx, kind: VoteKind, subjectId: string, typedText?: string)
   checkVote(tx);
 }
 
-function tally(votes: Record<string, 'yes' | 'no'>) {
+export function tally(votes: Record<string, VoteValue>) {
   const values = Object.values(votes);
   return {
     yes: values.filter((v) => v === 'yes').length,
     no: values.filter((v) => v === 'no').length,
+    unsure: values.filter((v) => v === 'unsure').length,
   };
 }
 
-function castVote(tx: Tx, playerId: string, value: 'yes' | 'no'): void {
+function castVote(tx: Tx, playerId: string, value: VoteValue): void {
   const s = tx.s;
   if (s.phase !== 'VOTING') return tx.error('WRONG_PHASE', playerId);
-  const v = tx.round.vote;
+  const r = tx.round;
+  const v = r.vote;
   if (!v || !v.eligible.includes(playerId)) return tx.error('NOT_ELIGIBLE', playerId);
+  // "No sé" only makes sense when there is a judge to hand the decision to.
+  if (value === 'unsure' && !r.judgeId) return tx.error('BAD_PAYLOAD', playerId);
   v.votes[playerId] = value;
-  const { yes, no } = tally(v.votes);
-  tx.emit({ event: 'vote:update', payload: { yes, no, eligible: v.eligible.length } });
+  const { yes, no, unsure } = tally(v.votes);
+  tx.emit({ event: 'vote:update', payload: { yes, no, unsure, eligible: v.eligible.length } });
   checkVote(tx);
 }
 
-/** CU-19: closes when 👍 > half, or 👎 ≥ half; nobody left to vote → approved. */
+/**
+ * CU-19: closes when 👍 > half, or 👎 ≥ half; nobody left to vote → approved.
+ * With a judge (ADR-015): 👍 or 👎 wins only with more votes than each other option; any tie,
+ * "No sé" ahead or nobody voting goes to the judge.
+ */
 function checkVote(tx: Tx): void {
-  const v = tx.s.round?.vote;
-  if (!v || tx.s.phase !== 'VOTING') return;
+  const r = tx.s.round;
+  const v = r?.vote;
+  if (!r || !v || tx.s.phase !== 'VOTING') return;
   const n = v.eligible.length;
-  if (n === 0) return resolveVote(tx, true);
   const { yes, no } = tally(v.votes);
+  if (r.judgeId) {
+    if (n === 0) return toJudging(tx, v.kind, v.subjectId, v.typedText);
+    if (yes > n / 2) return resolveVote(tx, true);
+    if (no > n / 2) return resolveVote(tx, false);
+    if (Object.keys(v.votes).length >= n) return settleWithJudge(tx);
+    return;
+  }
+  if (n === 0) return resolveVote(tx, true);
   if (yes > n / 2) return resolveVote(tx, true);
   if (no >= n / 2) return resolveVote(tx, false);
 }
 
-function resolveVote(tx: Tx, approved: boolean): void {
+/** Votes are in (or time is up) with a judge: a clear 👍/👎 decides, anything else → judge. */
+function settleWithJudge(tx: Tx): void {
+  const v = tx.round.vote;
+  if (!v) return;
+  const { yes, no, unsure } = tally(v.votes);
+  if (yes > no && yes > unsure) return resolveVote(tx, true);
+  if (no > yes && no > unsure) return resolveVote(tx, false);
+  toJudging(tx, v.kind, v.subjectId, v.typedText);
+}
+
+/** No time limit: the game waits for the judge (or the host, if the judge dropped). */
+function toJudging(tx: Tx, kind: VoteKind, subjectId: string, typedText?: string): void {
+  const r = tx.round;
+  tx.cancel('answer', 'vote');
+  r.vote = r.vote ?? {
+    kind,
+    subjectId,
+    eligible: [],
+    votes: {},
+    ...(typedText !== undefined ? { typedText } : {}),
+  };
+  tx.s.phase = 'JUDGING';
+}
+
+function judgeVerdict(tx: Tx, playerId: string | null, asHost: boolean, value: 'yes' | 'no'): void {
+  const s = tx.s;
+  const r = s.round;
+  if (s.phase !== 'JUDGING' || !r?.vote) return tx.error('WRONG_PHASE', playerId ?? undefined);
+  const isJudge = playerId !== null && playerId === r.judgeId;
+  const judgeGone = !r.judgeId || !tx.player(r.judgeId)?.connected;
+  const hostMayDecide = asHost && judgeGone && playerId !== r.vote.subjectId;
+  if (!isJudge && !hostMayDecide) return tx.error('NOT_JUDGE', playerId ?? undefined);
+  resolveVote(tx, value === 'yes', 'judge');
+}
+
+function resolveVote(tx: Tx, approved: boolean, decidedBy: 'group' | 'judge' = 'group'): void {
   const r = tx.round;
   const v = r.vote;
   if (!v) return;
   tx.cancel('vote');
-  const { yes, no } = tally(v.votes);
+  const { yes, no, unsure } = tally(v.votes);
   tx.emit({
     event: 'vote:result',
-    payload: { approved, yes, no, kind: v.kind, subjectId: v.subjectId },
+    payload: { approved, yes, no, unsure, kind: v.kind, subjectId: v.subjectId, decidedBy },
   });
+  if (r.judgeId) {
+    // ADR-015: nobody but the judge saw the song, so a rejection does not burn it.
+    if (approved) return award(tx, v.subjectId, v.kind === 'doubtful' ? 'typed_vote' : 'hum');
+    if (v.kind === 'doubtful') return wrong(tx, v.subjectId);
+    return wrong(tx, v.subjectId, HUM_FAKE_PENALTY);
+  }
   if (v.kind === 'hum') {
     if (!approved) return wrong(tx, v.subjectId);
     // ADR-014: show the song (and play it) so the group can check the hum was really this one.
@@ -798,10 +916,10 @@ function pickReplacement(tx: Tx): EngineTrack | null {
 }
 
 /** Wrong answer / timeout / rejected hum: lock, penalize and resume the same level. */
-function wrong(tx: Tx, playerId: string): void {
+function wrong(tx: Tx, playerId: string, points = tx.s.settings.wrongPenalty): void {
   const r = tx.round;
   r.locks[playerId] = 'wrong';
-  penalize(tx, playerId);
+  penalize(tx, playerId, points);
   startSnippet(tx, r.level);
 }
 

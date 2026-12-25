@@ -466,14 +466,16 @@ describe('humming and votes (CU-18, CU-19)', () => {
     const sim = humming(3);
     sim.vote('p2', 'yes');
     expect(sim.state.phase).toBe('VOTING');
-    expect(sim.emitted('vote:update').at(-1)).toEqual({ yes: 1, no: 0, eligible: 2 });
+    expect(sim.emitted('vote:update').at(-1)).toEqual({ yes: 1, no: 0, unsure: 0, eligible: 2 });
     sim.vote('p3', 'yes');
     expect(sim.emitted('vote:result')[0]).toEqual({
       approved: true,
       yes: 2,
       no: 0,
+      unsure: 0,
       kind: 'hum',
       subjectId: 'p1',
+      decidedBy: 'group',
     });
     expect(sim.pub.vote?.kind).toBe('hum_confirm');
     expect(sim.score('p1')).toBe(0);
@@ -518,7 +520,7 @@ describe('humming and votes (CU-18, CU-19)', () => {
     tie.vote('p2', 'no');
     tie.vote('p2', 'yes'); // changed
     tie.vote('p3', 'no');
-    expect(tie.emitted('vote:update').at(-1)).toEqual({ yes: 1, no: 1, eligible: 4 });
+    expect(tie.emitted('vote:update').at(-1)).toEqual({ yes: 1, no: 1, unsure: 0, eligible: 4 });
     tie.advance(12000);
     expect(tie.emitted('vote:result')[0]).toMatchObject({ approved: false, yes: 1, no: 1 });
 
@@ -1200,5 +1202,213 @@ describe('hum confirmation (ADR-014)', () => {
     sim.vote('p2', 'no');
     expect(sim.score('p1')).toBe(2);
     expect(sim.pub.reveal).toMatchObject({ round: 2, winnerId: null, method: 'none' });
+  });
+});
+
+describe('judge (ADR-015)', () => {
+  function judged(
+    opts: {
+      mode?: 'rotate' | 'fixed';
+      judgeId?: string;
+      players?: number;
+      tracks?: EngineTrack[];
+    } = {},
+  ) {
+    const sim = new Sim({
+      keepOrder: true,
+      players: opts.players ?? 4,
+      settings: { judgeMode: opts.mode ?? 'fixed', judgeId: opts.judgeId ?? 'p4' },
+      ...(opts.tracks ? { tracks: opts.tracks } : {}),
+    });
+    return sim;
+  }
+
+  /** p1 buzzes and hums; voters are p2 and p3 (p4 judges). */
+  function hummingWithJudge() {
+    const sim = judged();
+    sim.startAndListen();
+    sim.win('p1');
+    sim.dispatch({ type: 'ANSWER_HUM', playerId: 'p1' });
+    sim.clearEffects();
+    return sim;
+  }
+
+  const verdict = (sim: Sim, playerId: string | null, value: 'yes' | 'no', asHost = false) =>
+    sim.dispatch({ type: 'JUDGE_VERDICT', playerId, asHost, value });
+
+  it('a fixed judge cannot buzz, gets the song privately and is left out of the podium', () => {
+    const sim = judged();
+    sim.dispatch({ type: 'START' });
+    expect(sim.pub.judgeId).toBe('p4');
+    expect(sim.pub.players.find((p) => p.id === 'p4')?.lockedReason).toBe('judge');
+    expect(sim.effects).toContainEqual({
+      type: 'judge_track',
+      round: 1,
+      playerId: 'p4',
+      trackId: 't1',
+    });
+    expect(leaksTitle(sim.pub, 'Despacito')).toBe(false);
+    sim.dispatch({ type: 'AUDIO_LOADED', round: 1 });
+    sim.until('SNIPPET_PLAYING');
+    sim.advance(sim.state.config.playLeadMs + 100);
+    sim.buzz('p4');
+    expect(sim.state.phase).toBe('SNIPPET_PLAYING');
+    sim.until('GAME_OVER', 600_000);
+    expect(sim.pub.standings?.map((x) => x.playerId)).not.toContain('p4');
+  });
+
+  it('a fixed judge has to be chosen, connected and not alone', () => {
+    const none = judged({ judgeId: 'ghost' });
+    expect(none.dispatch({ type: 'START' })).toContainEqual({ type: 'error', code: 'NO_JUDGE' });
+    const alone = judged({ players: 1, judgeId: 'p1' });
+    expect(alone.dispatch({ type: 'START' })).toContainEqual({ type: 'error', code: 'NO_JUDGE' });
+  });
+
+  it('the host sets the judge in the lobby only', () => {
+    const sim = new Sim({ players: 3 });
+    sim.dispatch({ type: 'SET_JUDGE', mode: 'fixed', judgeId: 'p2' });
+    expect(sim.pub.settings).toMatchObject({ judgeMode: 'fixed', judgeId: 'p2' });
+    expect(sim.dispatch({ type: 'SET_JUDGE', mode: 'fixed', judgeId: 'ghost' })).toContainEqual({
+      type: 'error',
+      code: 'NO_JUDGE',
+    });
+    sim.dispatch({ type: 'SET_JUDGE', mode: 'rotate', judgeId: 'p2' });
+    expect(sim.pub.settings).toMatchObject({ judgeMode: 'rotate', judgeId: null });
+    sim.dispatch({ type: 'START' });
+    expect(sim.dispatch({ type: 'SET_JUDGE', mode: 'none', judgeId: null })).toContainEqual({
+      type: 'error',
+      code: 'WRONG_PHASE',
+    });
+  });
+
+  it('rotates in join order, prefers whoever added the song and skips solo rounds', () => {
+    const tracks = TRACKS.map((t) => (t.id === 't2' ? { ...t, addedBy: 'p3' } : t));
+    const sim = judged({ mode: 'rotate', players: 3, tracks });
+    sim.dispatch({ type: 'START' });
+    const judges: (string | null)[] = [];
+    for (let round = 1; round <= 3; round++) {
+      sim.until('ROUND_INTRO');
+      judges.push(sim.pub.judgeId);
+      sim.dispatch({ type: 'SKIP' });
+    }
+    expect(judges).toEqual(['p1', 'p3', 'p2']); // t2 was added by p3
+
+    const solo = judged({ mode: 'rotate', players: 1 });
+    solo.dispatch({ type: 'START' });
+    expect(solo.pub.judgeId).toBeNull();
+  });
+
+  it('the voters get Sí / No sé / No and never see the song; a clear majority decides', () => {
+    const yes = hummingWithJudge();
+    expect(yes.pub.vote).toMatchObject({ kind: 'hum', eligibleIds: ['p2', 'p3'], unsure: 0 });
+    expect(yes.pub.vote?.answer).toBeUndefined();
+    yes.vote('p2', 'yes');
+    yes.vote('p3', 'yes');
+    expect(yes.pub.reveal).toMatchObject({ winnerId: 'p1', method: 'hum', pointsAwarded: 3 });
+    expect(yes.emitted('vote:open')).toHaveLength(0); // no second confirmation vote
+
+    const no = hummingWithJudge();
+    no.vote('p2', 'no');
+    expect(no.state.phase).toBe('VOTING'); // 1 of 2 is not a clear majority with a judge
+    no.vote('p3', 'no');
+    expect(no.emitted('vote:result')[0]).toMatchObject({ approved: false, decidedBy: 'group' });
+    expect(no.state.phase).toBe('SNIPPET_PLAYING');
+    expect(no.currentTrack.id).toBe('t1'); // the same song keeps playing for the rest
+    expect(no.pub.players.find((p) => p.id === 'p1')?.lockedReason).toBe('wrong');
+  });
+
+  it('"No sé", a tie or nobody voting hands it to the judge, with no time limit', () => {
+    const unsure = hummingWithJudge();
+    unsure.vote('p2', 'unsure');
+    unsure.vote('p3', 'yes');
+    expect(unsure.state.phase).toBe('JUDGING');
+    expect(unsure.pub.deadlineAt).toBeNull();
+    unsure.advance(120_000);
+    expect(unsure.state.phase).toBe('JUDGING');
+    expect(verdict(unsure, 'p2', 'yes')).toContainEqual(
+      expect.objectContaining({ code: 'NOT_JUDGE' }),
+    );
+    verdict(unsure, 'p4', 'yes');
+    expect(unsure.emitted('vote:result').at(-1)).toMatchObject({
+      approved: true,
+      decidedBy: 'judge',
+    });
+    expect(unsure.pub.reveal).toMatchObject({ winnerId: 'p1', method: 'hum' });
+
+    const tie = hummingWithJudge();
+    tie.vote('p2', 'yes');
+    tie.vote('p3', 'no');
+    expect(tie.state.phase).toBe('JUDGING');
+
+    const nobody = hummingWithJudge();
+    nobody.advance(12_000);
+    expect(nobody.state.phase).toBe('JUDGING');
+  });
+
+  it('the judge saying no: -1, locked and the same song goes on', () => {
+    const sim = hummingWithJudge();
+    sim.state.players.find((p) => p.id === 'p1')!.score = 3;
+    sim.vote('p2', 'unsure');
+    sim.vote('p3', 'unsure');
+    verdict(sim, 'p4', 'no');
+    expect(sim.score('p1')).toBe(2);
+    expect(sim.state.phase).toBe('SNIPPET_PLAYING');
+    expect(sim.currentTrack.id).toBe('t1');
+    expect(sim.state.burned).toEqual([]);
+  });
+
+  it('with only the judge left to decide (2 players) the vote goes straight to them', () => {
+    const sim = judged({ players: 2, judgeId: 'p2' });
+    sim.startAndListen();
+    sim.win('p1');
+    sim.dispatch({ type: 'ANSWER_HUM', playerId: 'p1' });
+    expect(sim.state.phase).toBe('JUDGING');
+  });
+
+  it('doubtful answers go to the judge only and a rejection does not burn the song', () => {
+    const sim = judged();
+    sim.startAndListen();
+    sim.win('p1');
+    sim.clearEffects();
+    sim.type('p1', 'despa');
+    expect(sim.state.phase).toBe('JUDGING');
+    expect(sim.pub.vote).toMatchObject({ kind: 'doubtful', typedText: 'despa' });
+    expect(sim.pub.vote?.answer).toBeUndefined();
+    expect(sim.emitted('vote:open')).toHaveLength(0);
+    expect(leaksTitle(sim.effects, 'Despacito')).toBe(false);
+    verdict(sim, 'p4', 'no');
+    expect(sim.state.phase).toBe('SNIPPET_PLAYING');
+    expect(sim.pub.players.find((p) => p.id === 'p1')?.lockedReason).toBe('wrong');
+
+    sim.advance(600);
+    sim.win('p2');
+    sim.type('p2', 'despa');
+    verdict(sim, 'p4', 'yes');
+    expect(sim.pub.reveal).toMatchObject({ winnerId: 'p2', method: 'typed_vote' });
+  });
+
+  it('if the judge drops, the host decides, unless the host is the one being judged', () => {
+    const sim = hummingWithJudge();
+    sim.vote('p2', 'unsure');
+    sim.vote('p3', 'unsure');
+    expect(verdict(sim, null, 'yes', true)).toContainEqual(
+      expect.objectContaining({ code: 'NOT_JUDGE' }),
+    );
+    sim.dispatch({ type: 'PLAYER_CONNECTION', playerId: 'p4', connected: false });
+    expect(verdict(sim, 'p1', 'yes', true)).toContainEqual(
+      expect.objectContaining({ code: 'NOT_JUDGE' }),
+    );
+    verdict(sim, null, 'yes', true);
+    expect(sim.pub.reveal?.winnerId).toBe('p1');
+  });
+
+  it('"No sé" is not a vote without a judge', () => {
+    const sim = new Sim();
+    sim.startAndListen();
+    sim.win('p1');
+    sim.dispatch({ type: 'ANSWER_HUM', playerId: 'p1' });
+    expect(sim.vote('p2', 'unsure')).toContainEqual(
+      expect.objectContaining({ code: 'BAD_PAYLOAD' }),
+    );
   });
 });

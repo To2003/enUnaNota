@@ -1,6 +1,6 @@
 import type { EnginePublicState, PublicVote } from '../types/public-state';
 import type { EngineState } from './types';
-import { levelDurations, mainTimer, publicTrack } from './engine';
+import { levelDurations, mainTimer, publicTrack, tally } from './engine';
 
 /** Public projection of the engine state (SPEC §7.1). Never includes the current track. */
 export function toPublicState(s: EngineState, _now: number): EnginePublicState {
@@ -9,18 +9,18 @@ export function toPublicState(s: EngineState, _now: number): EnginePublicState {
   const playedIds = new Set(s.played);
   const timerId = mainTimer(s, s.paused?.from ?? s.phase);
   let vote: PublicVote | null = null;
-  if (r?.vote && (s.phase === 'VOTING' || (s.phase === 'PAUSED' && s.paused?.from === 'VOTING'))) {
-    const values = Object.values(r.vote.votes);
+  const votePhase = s.paused?.from ?? s.phase;
+  if (r?.vote && (votePhase === 'VOTING' || votePhase === 'JUDGING')) {
+    // With a judge, only the judge gets to see the answer (ADR-015, sent privately).
+    const showAnswer = r.vote.kind === 'doubtful' && !r.judgeId;
     vote = {
       kind: r.vote.kind,
       subjectId: r.vote.subjectId,
       eligibleIds: r.vote.eligible,
-      yes: values.filter((v) => v === 'yes').length,
-      no: values.filter((v) => v === 'no').length,
+      ...tally(r.vote.votes),
       deadlineAt: s.timers.vote?.at ?? null,
-      ...(r.vote.kind === 'doubtful'
-        ? { typedText: r.vote.typedText ?? '', answer: publicTrack(r.track) }
-        : {}),
+      ...(r.vote.kind === 'doubtful' ? { typedText: r.vote.typedText ?? '' } : {}),
+      ...(showAnswer ? { answer: publicTrack(r.track) } : {}),
       ...(r.vote.kind === 'hum_confirm' ? { answer: publicTrack(r.track) } : {}),
     };
   }
@@ -74,6 +74,7 @@ export function toPublicState(s: EngineState, _now: number): EnginePublicState {
           }
         : null,
     readyIds: r && (s.phase === 'REVEAL' || s.paused?.from === 'REVEAL') ? [...r.ready] : [],
+    judgeId: r && s.phase !== 'GAME_OVER' ? r.judgeId : null,
     standings: s.phase === 'GAME_OVER' ? s.standings : null,
     trackCount: s.pool.length,
     playedTrackCount: s.pool.filter((t) => playedIds.has(t.id)).length,

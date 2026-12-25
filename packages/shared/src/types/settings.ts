@@ -20,6 +20,12 @@ export const matchSettingsSchema = z
     allowTyping: z.boolean().default(true),
     allowHumming: z.boolean().default(true),
     revealMs: z.number().int().min(3000).max(15000).default(6000),
+    /**
+     * ADR-015: who settles hums and doubtful answers. none = the group votes; rotate = a
+     * different player each round (whoever added the song if they are here); fixed = judgeId.
+     */
+    judgeMode: z.enum(['none', 'rotate', 'fixed']).default('none'),
+    judgeId: z.string().min(1).max(64).nullable().default(null),
   })
   .refine((s) => s.pointsByLevel.length === s.snippetLevelsMs.length, {
     message: 'pointsByLevel must have the same length as snippetLevelsMs',

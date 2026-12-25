@@ -133,7 +133,7 @@ export class Sim {
     return this.dispatch({ type: 'ANSWER_TYPED', playerId, text });
   }
 
-  vote(playerId: string, value: 'yes' | 'no') {
+  vote(playerId: string, value: 'yes' | 'no' | 'unsure') {
     return this.dispatch({ type: 'VOTE', playerId, value });
   }
 

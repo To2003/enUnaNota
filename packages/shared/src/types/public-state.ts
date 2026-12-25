@@ -8,6 +8,8 @@ export const PHASES = [
   'BUZZ_RESOLVING',
   'ANSWERING',
   'VOTING',
+  /** The judge settles a hum or a doubtful answer, with no time limit (ADR-015). */
+  'JUDGING',
   'REVEAL',
   'SCOREBOARD',
   'GAME_OVER',
@@ -16,7 +18,9 @@ export const PHASES = [
 export type Phase = (typeof PHASES)[number];
 
 /** hum_fake: hummed a song the group later said was not this one (ADR-014). */
-export type LockReason = 'wrong' | 'own' | 'spam' | 'hum_fake';
+export type LockReason = 'wrong' | 'own' | 'spam' | 'hum_fake' | 'judge';
+export type JudgeMode = 'none' | 'rotate' | 'fixed';
+export type VoteValue = 'yes' | 'no' | 'unsure';
 export type RoundMethod = 'typed' | 'typed_vote' | 'hum' | 'none';
 /** hum_confirm: after an approved hum the song is shown and the group confirms it (ADR-014). */
 export type VoteKind = 'hum' | 'doubtful' | 'hum_confirm';
@@ -50,6 +54,8 @@ export interface PublicVote {
   eligibleIds: string[];
   yes: number;
   no: number;
+  /** "No sé" votes: only when the round has a judge (ADR-015). */
+  unsure: number;
   deadlineAt: number | null;
   /** Doubtful answers and hum confirmations: the answer is shown so the group can judge. */
   typedText?: string;
@@ -97,6 +103,8 @@ export interface EnginePublicState {
   reveal: PublicReveal | null;
   /** Players who already asked for the next round during REVEAL (ADR-014). */
   readyIds: string[];
+  /** Judge of the current round (ADR-015); they cannot buzz and they settle hums. */
+  judgeId: string | null;
   standings: Standing[] | null;
   trackCount: number;
   /** Tracks of the pool already heard in earlier matches of this room (ADR-011). */

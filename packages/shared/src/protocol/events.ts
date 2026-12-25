@@ -77,7 +77,12 @@ export const clientSchemas = {
   buzz: z.object({ clientSeq: z.number().int().min(0) }),
   'answer:typed': z.object({ text: z.string().trim().min(1).max(80) }),
   'answer:hum': z.object({}).optional(),
-  'vote:cast': z.object({ value: z.enum(['yes', 'no']) }),
+  'vote:cast': z.object({ value: z.enum(['yes', 'no', 'unsure']) }),
+  'host:judge': z.object({
+    mode: z.enum(['none', 'rotate', 'fixed']),
+    playerId: z.string().min(1).max(64).nullable().optional(),
+  }),
+  'judge:verdict': z.object({ value: z.enum(['yes', 'no']) }),
   'round:ready': z.object({}).optional(),
 } as const;
 
@@ -129,6 +134,8 @@ export interface ClientToServerEvents {
   'answer:hum': (p?: object) => void;
   'vote:cast': (p: ClientPayload<'vote:cast'>) => void;
   'round:ready': (p?: object) => void;
+  'host:judge': (p: ClientPayload<'host:judge'>, ack?: Ack<SimpleAck>) => void;
+  'judge:verdict': (p: ClientPayload<'judge:verdict'>) => void;
 }
 
 // ---------------------------------------------------------------------------
@@ -165,14 +172,19 @@ export interface ServerPayloads {
     typedText?: string;
     answer?: PublicTrack;
   };
-  'vote:update': { yes: number; no: number; eligible: number };
+  'vote:update': { yes: number; no: number; unsure: number; eligible: number };
   'vote:result': {
     approved: boolean;
     yes: number;
     no: number;
+    unsure: number;
     kind: VoteKind;
     subjectId: string;
+    /** Who settled it: the group's votes or the judge (ADR-015). */
+    decidedBy: 'group' | 'judge';
   };
+  /** Only to the round's judge (ADR-015): the song in play and a one-use audio url. */
+  'judge:track': { round: number; track: PublicTrack; audioUrl?: string };
   'round:reveal': {
     round: number;
     track: PublicTrack;
