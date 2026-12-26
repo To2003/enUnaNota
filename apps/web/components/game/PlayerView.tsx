@@ -7,6 +7,7 @@ import { copy } from '@/lib/copy/es-AR';
 import { contenders, me as selectMe, useGame } from '@/lib/game/store';
 import { confetti } from '@/lib/confetti';
 import { useMomentFlash } from '@/lib/game/useMomentFlash';
+import { useRoundDeltas } from '@/lib/game/useRoundDeltas';
 import { useServerNow } from '@/lib/game/useServerNow';
 import type { useRoom } from '@/lib/game/useRoom';
 import { Button } from '@/components/ui/Button';
@@ -56,6 +57,7 @@ export function PlayerView({ actions }: { actions: Actions }) {
   const meP = useGame(selectMe);
   const error = useGame((g) => g.error);
   const flash = useMomentFlash(3000);
+  const deltas = useRoundDeltas(s);
   if (!s || !meP) return null;
 
   const wrongFlash =
@@ -90,7 +92,7 @@ export function PlayerView({ actions }: { actions: Actions }) {
       )}
 
       <div className="flex flex-1 flex-col items-center justify-center gap-6 py-4">
-        <Phase s={s} meP={meP} actions={actions} isHost={isHost} myVote={myVote} />
+        <Phase s={s} meP={meP} actions={actions} isHost={isHost} myVote={myVote} deltas={deltas} />
       </div>
 
       <div aria-live="assertive" className="min-h-6 text-center">
@@ -160,12 +162,14 @@ function Phase({
   actions,
   isHost,
   myVote,
+  deltas,
 }: {
   s: PublicRoomState;
   meP: PublicPlayer;
   actions: Actions;
   isHost: boolean;
   myVote: VoteValue | null;
+  deltas: Record<string, number>;
 }) {
   // ADR-015: the judge follows the round from their own panel instead of the buzzer.
   if (s.judgeId === meP.id && JUDGE_SEES.has(s.phase)) {
@@ -234,7 +238,7 @@ function Phase({
       return (
         <div className="flex w-full flex-col gap-4">
           <h2 className="font-display text-3xl font-extrabold">{copy.game.scoreboard}</h2>
-          <Standings players={contenders(s)} highlightId={meP.id} />
+          <Standings players={contenders(s)} highlightId={meP.id} deltas={deltas} />
           <p className="text-center text-niebla">{copy.game.nextSong}</p>
         </div>
       );
@@ -248,7 +252,7 @@ function Phase({
     case 'GAME_OVER':
       return (
         <div className="flex w-full flex-col gap-8">
-          {s.standings && <Podium standings={s.standings} />}
+          {s.standings && <Podium standings={s.standings} meId={meP.id} />}
           <Standings
             players={contenders(s)}
             highlightId={meP.id}
@@ -381,12 +385,12 @@ function BuzzPhase({
 }
 
 /** Confetti once per id when `when` is true (your correct answer, winning the toque…). */
-function CelebrateIf({ when, id }: { when: boolean; id: string }) {
+function CelebrateIf({ when, id, count = 140 }: { when: boolean; id: string; count?: number }) {
   useEffect(() => {
     if (!when) return;
     navigator.vibrate?.([30, 50, 80]);
-    confetti({ y: 0.35, count: 140 });
-  }, [when, id]);
+    confetti({ y: 0.3, count });
+  }, [when, id, count]);
   return null;
 }
 
@@ -409,7 +413,7 @@ function AnswerForm({ s, actions }: { s: PublicRoomState; actions: Actions }) {
   const { allowTyping, allowHumming } = s.settings;
   return (
     <div className="flex w-full flex-col items-center gap-5">
-      <CelebrateIf when id={`w${s.round}-${s.level}`} />
+      <CelebrateIf when id={`w${s.round}-${s.level}`} count={70} />
       <div className="pop-in flex items-center gap-4">
         <p className="font-display text-3xl font-extrabold text-lima">{copy.game.youWon}</p>
         <Countdown deadlineAt={s.deadlineAt} totalMs={s.settings.answerTimeMs} size={56} />

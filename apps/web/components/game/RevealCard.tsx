@@ -1,3 +1,5 @@
+'use client';
+import { motion, useReducedMotion } from 'motion/react';
 import type { PublicPlayer, PublicReveal } from '@lasaco/shared';
 import { copy } from '@/lib/copy/es-AR';
 import { Avatar } from './Avatar';
@@ -34,22 +36,15 @@ export function RevealCard({
   const addedBy = players.find((p) => p.id === reveal.addedBy);
   return (
     <div
-      className={`flex w-full flex-col items-center gap-5 text-center ${big ? 'md:flex-row md:text-left md:gap-12' : ''}`}
+      className={`flex w-full flex-col items-center gap-5 text-center ${big ? 'md:flex-row md:gap-20 md:text-left' : ''}`}
     >
-      {reveal.track.cover ? (
-        <img
-          src={reveal.track.cover}
-          alt=""
-          className={`rounded-3xl object-cover shadow-[0_20px_60px_rgb(124_58_237/0.45)] ${big ? 'size-80' : 'size-32'}`}
-        />
-      ) : (
-        <div
-          className={`grid place-items-center rounded-3xl bg-noche-3 ${big ? 'size-80 text-9xl' : 'size-32 text-6xl'}`}
-        >
-          🎵
-        </div>
-      )}
-      <div className="flex min-w-0 flex-col gap-2">
+      <Record cover={reveal.track.cover} big={big} />
+      <motion.div
+        className="flex min-w-0 flex-col gap-2"
+        initial={{ opacity: 0, y: 14 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.45, delay: 0.25, ease: [0.23, 1, 0.32, 1] }}
+      >
         <p
           className={`font-display font-extrabold ${head.winner ? 'text-lima' : 'text-rosa'} ${big ? 'text-4xl' : 'text-2xl'}`}
         >
@@ -78,7 +73,48 @@ export function RevealCard({
             {copy.game.attribution}
           </a>
         )}
-      </div>
+      </motion.div>
+    </div>
+  );
+}
+
+/**
+ * The cover comes out like a record from its sleeve: the sleeve settles in and the vinyl slides
+ * out to the side and keeps spinning while the preview plays.
+ */
+function Record({ cover, big }: { cover: string | null | undefined; big: boolean }) {
+  const reduce = useReducedMotion();
+  const size = big ? 'size-80' : 'size-32';
+  return (
+    <div className={`relative shrink-0 ${size} ${big ? 'md:mr-28' : 'mr-14'}`}>
+      <motion.div
+        aria-hidden
+        className={`vinyl absolute inset-[4%] rounded-full ${reduce ? '' : 'vinyl-spin'}`}
+        initial={{ x: '0%' }}
+        animate={{ x: '42%' }}
+        transition={{ duration: reduce ? 0 : 0.8, delay: 0.15, ease: [0.23, 1, 0.32, 1] }}
+      >
+        <span className="absolute inset-[34%] overflow-hidden rounded-full bg-rosa">
+          {cover && <img src={cover} alt="" className="size-full object-cover opacity-90" />}
+        </span>
+        <span className="absolute inset-[48%] rounded-full bg-noche" />
+      </motion.div>
+      <motion.div
+        className={`relative ${size} overflow-hidden rounded-3xl shadow-[0_24px_60px_-12px_rgb(124_58_237/0.55)]`}
+        initial={{ opacity: 0, scale: 0.92, rotate: -4 }}
+        animate={{ opacity: 1, scale: 1, rotate: 0 }}
+        transition={{ type: 'spring', duration: 0.6, bounce: 0.25 }}
+      >
+        {cover ? (
+          <img src={cover} alt="" className="size-full object-cover" />
+        ) : (
+          <div
+            className={`grid size-full place-items-center bg-[linear-gradient(135deg,var(--color-noche-3),#3b1d6e)] ${big ? 'text-9xl' : 'text-6xl'}`}
+          >
+            🎵
+          </div>
+        )}
+      </motion.div>
     </div>
   );
 }

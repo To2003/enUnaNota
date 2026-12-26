@@ -97,9 +97,7 @@ export default function NewMatch() {
           <label className="flex flex-col gap-3 px-4 py-4">
             <span className="flex items-baseline justify-between">
               <span>{copy.create.songs}</span>
-              <span className="font-display text-3xl font-extrabold tabular-nums">
-                {songCount}
-              </span>
+              <span className="font-display text-3xl font-extrabold tabular-nums">{songCount}</span>
             </span>
             <input
               type="range"

@@ -270,7 +270,6 @@
   }
 }
 
-
 /* Range slider: a thick track that fills up to the thumb (--fill set inline). */
 .range {
   appearance: none;
@@ -338,4 +337,80 @@
 }
 .seat-pulse {
   animation: seat-pulse 2.4s ease-in-out infinite;
+}
+
+/* Reveal: a vinyl with grooves and a light sheen, spinning slowly behind the cover. */
+.vinyl {
+  background:
+    conic-gradient(
+      from 30deg,
+      transparent 0 10%,
+      rgb(255 255 255 / 0.1) 14%,
+      transparent 20% 60%,
+      rgb(255 255 255 / 0.07) 64%,
+      transparent 70%
+    ),
+    repeating-radial-gradient(circle, #0b0612 0 2px, #17101f 2px 4px);
+  box-shadow:
+    0 20px 50px -10px rgb(0 0 0 / 0.8),
+    inset 0 0 0 2px rgb(255 255 255 / 0.05);
+}
+.vinyl-spin > span:first-child {
+  animation: spin 6s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* "¡Tocó Juli!": a white flash over the whole screen and a ring that bursts from the avatar. */
+.slam-flash {
+  position: fixed;
+  inset: 0;
+  background: radial-gradient(
+    circle at 50% 45%,
+    rgb(255 255 255 / 0.55),
+    rgb(236 72 153 / 0.25) 40%,
+    transparent 70%
+  );
+  pointer-events: none;
+  opacity: 0;
+  animation: slam-flash 600ms var(--ease-out);
+}
+@keyframes slam-flash {
+  0% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+.slam-ring {
+  position: absolute;
+  inset: -10px;
+  border-radius: 9999px;
+  border: 6px solid var(--color-rosa);
+  pointer-events: none;
+  opacity: 0;
+  animation: slam-ring 900ms var(--ease-out) 120ms;
+}
+@keyframes slam-ring {
+  from {
+    transform: scale(0.9);
+    opacity: 1;
+  }
+  to {
+    transform: scale(2.2);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .slam-ring,
+  .vinyl-spin > span:first-child {
+    animation: none;
+  }
+  .slam-flash {
+    animation-duration: 300ms;
+  }
 }

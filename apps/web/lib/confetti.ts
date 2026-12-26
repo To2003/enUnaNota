@@ -88,7 +88,12 @@ export function confetti({
       ctx.fillStyle = p.color;
       if (p.shape === 0) {
         // Flip in 3D-ish by squashing one axis with the rotation.
-        ctx.fillRect(-p.size / 2, -p.size / 4, p.size, (p.size / 2) * Math.abs(Math.cos(p.rot * 2)));
+        ctx.fillRect(
+          -p.size / 2,
+          -p.size / 4,
+          p.size,
+          (p.size / 2) * Math.abs(Math.cos(p.rot * 2)),
+        );
       } else {
         ctx.beginPath();
         ctx.arc(0, 0, p.size / 3, 0, Math.PI * 2);

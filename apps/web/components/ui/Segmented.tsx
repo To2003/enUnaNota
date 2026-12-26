@@ -44,7 +44,9 @@ export function Segmented<T extends string | number>({
             {on && (
               <motion.span
                 layoutId={`seg-${id}`}
-                transition={reduce ? { duration: 0 } : { type: 'spring', duration: 0.35, bounce: 0.15 }}
+                transition={
+                  reduce ? { duration: 0 } : { type: 'spring', duration: 0.35, bounce: 0.15 }
+                }
                 className="absolute inset-0 rounded-xl bg-[linear-gradient(180deg,#8b4cf5,#7c3aed)] shadow-[0_6px_16px_-6px_rgb(124_58_237/0.9)]"
               />
             )}

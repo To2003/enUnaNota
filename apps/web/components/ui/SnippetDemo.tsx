@@ -36,9 +36,7 @@ export function SnippetDemo() {
               style={{
                 transform: `scaleX(${i < step ? 1 : 0})`,
                 transition:
-                  i < step
-                    ? `transform ${250 * l.s}ms linear`
-                    : 'transform 300ms var(--ease-out)',
+                  i < step ? `transform ${250 * l.s}ms linear` : 'transform 300ms var(--ease-out)',
               }}
             />
           </div>
