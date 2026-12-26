@@ -1,20 +1,43 @@
 'use client';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { JudgeMode, TrackCandidate } from '@lasaco/shared';
 import { copy } from '@/lib/copy/es-AR';
 import { createRoom } from '@/lib/game/createRoom';
 import { ResolverPanel } from '@/components/music/ResolverPanel';
 import { Button } from '@/components/ui/Button';
+import { Logo } from '@/components/ui/Logo';
+import { Segmented } from '@/components/ui/Segmented';
 import { Toggle } from '@/components/ui/Toggle';
 
 const ANSWER_TIMES = [10000, 15000, 20000, 30000];
-const JUDGE_MODES: Array<[JudgeMode, string, string]> = [
-  ['none', copy.judge.none, copy.judge.noneHint],
-  ['rotate', copy.judge.rotate, copy.judge.rotateHint],
-  ['fixed', copy.judge.fixed, copy.judge.fixedPickLater],
+const JUDGE_MODES: Array<{ value: JudgeMode; label: string; hint: string }> = [
+  { value: 'none', label: copy.judge.none, hint: copy.judge.noneHint },
+  { value: 'rotate', label: copy.judge.rotate, hint: copy.judge.rotateHint },
+  { value: 'fixed', label: copy.judge.fixed, hint: copy.judge.fixedPickLater },
 ];
+
+function Block({
+  title,
+  hint,
+  children,
+  delay = 0,
+}: {
+  title: string;
+  hint?: string;
+  children: ReactNode;
+  delay?: number;
+}) {
+  return (
+    <section className="rise flex flex-col gap-4" style={{ animationDelay: `${delay}ms` }}>
+      <div className="flex flex-col gap-1">
+        <h2 className="font-display text-2xl font-bold">{title}</h2>
+        {hint && <p className="text-niebla">{hint}</p>}
+      </div>
+      {children}
+    </section>
+  );
+}
 
 export default function NewMatch() {
   const router = useRouter();
@@ -54,121 +77,121 @@ export default function NewMatch() {
     router.push(where === 'screen' ? `/p/${ack.code}/screen` : `/p/${ack.code}`);
   }
 
+  const fill = ((songCount - 3) / (50 - 3)) * 100;
+
   return (
-    <main className="mx-auto flex w-full max-w-2xl flex-col gap-8 px-5 py-8">
-      <header className="flex items-center justify-between">
-        <Link href="/" className="font-display text-2xl font-extrabold">
-          La<span className="text-rosa">Saco</span>
-        </Link>
+    <main className="mx-auto flex w-full max-w-2xl flex-col gap-10 px-5 pb-36 pt-8">
+      <header className="flex flex-col gap-6">
+        <Logo href="/" />
+        <h1 className="font-display text-5xl font-extrabold leading-none tracking-tight">
+          {copy.create.title}
+        </h1>
       </header>
-      <h1 className="font-display text-5xl font-extrabold leading-none">{copy.create.title}</h1>
 
-      <ResolverPanel onChange={setTracks} />
+      <Block title={copy.resolver.label} hint={copy.create.songsHint}>
+        <ResolverPanel onChange={setTracks} />
+      </Block>
 
-      <section className="flex flex-col gap-3">
-        <label className="flex flex-col gap-2 rounded-2xl bg-noche-2 px-4 py-3">
-          <span className="flex justify-between">
-            <span>{copy.create.songs}</span>
-            <span className="font-display text-xl font-bold tabular-nums">{songCount}</span>
-          </span>
-          <input
-            type="range"
-            min={3}
-            max={50}
-            value={songCount}
-            onChange={(e) => setSongCount(Number(e.target.value))}
-            className="accent-violeta"
-          />
-        </label>
-        <Toggle label={copy.create.progressive} checked={progressive} onChange={setProgressive} />
-        <Toggle label={copy.create.speedBonus} checked={speedBonus} onChange={setSpeedBonus} />
-        <Toggle label={copy.create.penalty} checked={penalty} onChange={setPenalty} />
-        <Toggle label={copy.create.ownLocked} checked={ownLocked} onChange={setOwnLocked} />
-        <fieldset className="flex flex-col gap-2 rounded-2xl bg-noche-2 px-4 py-3">
-          <legend className="sr-only">{copy.create.answerTime}</legend>
-          <span aria-hidden>{copy.create.answerTime}</span>
-          <div className="flex gap-2">
-            {ANSWER_TIMES.map((ms) => (
-              <button
-                key={ms}
-                type="button"
-                aria-pressed={answerTimeMs === ms}
-                onClick={() => setAnswerTimeMs(ms)}
-                className={`flex-1 rounded-xl py-2 font-display font-bold ${
-                  answerTimeMs === ms ? 'bg-violeta text-white' : 'bg-noche-3 text-niebla'
-                }`}
-              >
-                {copy.create.seconds(ms / 1000)}
-              </button>
-            ))}
+      <Block title={copy.create.rules} delay={60}>
+        <div className="surface flex flex-col divide-y divide-white/6 rounded-3xl">
+          <label className="flex flex-col gap-3 px-4 py-4">
+            <span className="flex items-baseline justify-between">
+              <span>{copy.create.songs}</span>
+              <span className="font-display text-3xl font-extrabold tabular-nums">{songCount}</span>
+            </span>
+            <input
+              type="range"
+              min={3}
+              max={50}
+              value={songCount}
+              onChange={(e) => setSongCount(Number(e.target.value))}
+              className="range"
+              style={{ ['--fill' as string]: `${fill}%` }}
+            />
+          </label>
+          <Toggle label={copy.create.progressive} checked={progressive} onChange={setProgressive} />
+          <Toggle label={copy.create.speedBonus} checked={speedBonus} onChange={setSpeedBonus} />
+          <Toggle label={copy.create.penalty} checked={penalty} onChange={setPenalty} />
+          <Toggle label={copy.create.ownLocked} checked={ownLocked} onChange={setOwnLocked} />
+          <div className="flex flex-col gap-3 px-4 py-4">
+            <span>{copy.create.answerTime}</span>
+            <Segmented
+              label={copy.create.answerTime}
+              value={answerTimeMs}
+              onChange={setAnswerTimeMs}
+              options={ANSWER_TIMES.map((ms) => ({
+                value: ms,
+                label: copy.create.seconds(ms / 1000),
+              }))}
+            />
           </div>
-        </fieldset>
-        <fieldset className="flex flex-col gap-2 rounded-2xl bg-noche-2 px-4 py-3">
-          <legend className="sr-only">{copy.judge.title}</legend>
-          <span aria-hidden>{copy.judge.title}</span>
-          <div className="grid grid-cols-3 gap-2">
-            {JUDGE_MODES.map(([mode, label]) => (
-              <button
-                key={mode}
-                type="button"
-                aria-pressed={judgeMode === mode}
-                onClick={() => setJudgeMode(mode)}
-                className={`rounded-xl py-2 font-display font-bold ${
-                  judgeMode === mode ? 'bg-violeta text-white' : 'bg-noche-3 text-niebla'
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-          <p className="text-sm text-niebla">
-            {JUDGE_MODES.find(([mode]) => mode === judgeMode)?.[2]}
-          </p>
-        </fieldset>
-      </section>
+        </div>
+      </Block>
 
-      <fieldset className="flex flex-col gap-3">
-        <legend className="mb-3 font-display text-2xl font-bold">{copy.create.where}</legend>
+      <Block title={copy.judge.title} hint={copy.judge.hint} delay={120}>
+        <Segmented
+          label={copy.judge.title}
+          value={judgeMode}
+          onChange={setJudgeMode}
+          options={JUDGE_MODES}
+        />
+        <p className="text-sm text-niebla" aria-live="polite">
+          {JUDGE_MODES.find((m) => m.value === judgeMode)?.hint}
+        </p>
+      </Block>
+
+      <Block title={copy.create.where} hint={copy.create.remote} delay={180}>
         <div className="grid gap-3 sm:grid-cols-2">
           {(
             [
-              ['screen', '📺', copy.create.hereScreen],
-              ['player', '📱', copy.create.herePlayer],
+              ['screen', '📺', copy.create.hereScreen, copy.create.hereScreenHint],
+              ['player', '📱', copy.create.herePlayer, copy.create.herePlayerHint],
             ] as const
-          ).map(([value, icon, label]) => (
+          ).map(([value, icon, label, hint]) => (
             <button
               key={value}
               type="button"
               aria-pressed={where === value}
               onClick={() => setWhere(value)}
-              className={`flex items-center gap-3 rounded-2xl border-2 px-4 py-4 text-left text-lg font-bold transition ${
+              className={`pressable flex items-start gap-4 rounded-3xl border-2 p-4 text-left ${
                 where === value
-                  ? 'border-violeta-claro bg-violeta/25'
-                  : 'border-transparent bg-noche-2'
+                  ? 'border-violeta-claro bg-violeta/20 shadow-[0_10px_30px_-14px_rgb(124_58_237/0.9)]'
+                  : 'surface border-transparent'
               }`}
             >
-              <span className="text-3xl" aria-hidden>
+              <span className="text-4xl" aria-hidden>
                 {icon}
               </span>
-              {label}
+              <span className="flex flex-col gap-1">
+                <span className="font-display text-lg font-bold">{label}</span>
+                <span className="text-sm text-niebla">{hint}</span>
+              </span>
             </button>
           ))}
         </div>
-        <p className="text-sm text-niebla">{copy.create.remote}</p>
-      </fieldset>
+      </Block>
 
-      {error && (
-        <p role="alert" className="rounded-xl bg-rojo/15 px-4 py-3 text-rojo">
-          {error}
-        </p>
-      )}
-      <Button
-        onClick={() => void submit()}
-        disabled={busy || !tracks.length}
-        className="min-h-16 text-2xl"
-      >
-        {busy ? copy.create.creating : copy.create.submit}
-      </Button>
+      <div className="fixed inset-x-0 bottom-0 z-10 border-t border-white/6 bg-noche/85 px-5 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3 backdrop-blur-md">
+        <div className="mx-auto flex max-w-2xl flex-col gap-2">
+          {error && (
+            <p role="alert" className="rounded-xl bg-rojo/15 px-4 py-2 text-rojo">
+              {error}
+            </p>
+          )}
+          <div className="flex items-center gap-4">
+            <p className="hidden shrink-0 text-niebla sm:block" aria-live="polite">
+              {tracks.length ? copy.lobby.songs(tracks.length) : copy.create.needSongs}
+            </p>
+            <Button
+              onClick={() => void submit()}
+              disabled={busy || !tracks.length}
+              className="min-h-16 w-full text-2xl"
+            >
+              {busy ? copy.create.creating : copy.create.submit}
+            </Button>
+          </div>
+        </div>
+      </div>
     </main>
   );
 }

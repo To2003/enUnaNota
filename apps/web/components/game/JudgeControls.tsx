@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import type { JudgeMode, PublicRoomState, SimpleAck } from '@lasaco/shared';
 import { copy } from '@/lib/copy/es-AR';
+import { Segmented } from '@/components/ui/Segmented';
 import { Avatar } from './Avatar';
 
 const MODES: Array<[JudgeMode, string, string]> = [
@@ -32,7 +33,7 @@ export function JudgeControls({
     }
   };
   return (
-    <fieldset className="flex flex-col gap-3 rounded-2xl bg-noche-2/80 p-4">
+    <fieldset className="surface flex flex-col gap-3 rounded-3xl p-4">
       <legend className="sr-only">{copy.judge.title}</legend>
       <div>
         <p className={`font-display font-bold ${big ? 'text-2xl' : 'text-lg'}`}>
@@ -40,22 +41,13 @@ export function JudgeControls({
         </p>
         <p className="text-sm text-niebla">{copy.judge.hint}</p>
       </div>
-      <div className="grid grid-cols-3 gap-2">
-        {MODES.map(([mode, label, hint]) => (
-          <button
-            key={mode}
-            type="button"
-            aria-pressed={judgeMode === mode}
-            title={hint}
-            onClick={() => void send(mode, mode === 'fixed' ? judgeId : null)}
-            className={`rounded-xl px-2 py-2 font-display font-bold ${
-              judgeMode === mode ? 'bg-violeta text-white' : 'bg-noche-3 text-niebla'
-            }`}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      <Segmented
+        label={copy.judge.title}
+        value={judgeMode}
+        onChange={(mode) => void send(mode, mode === 'fixed' ? judgeId : null)}
+        options={MODES.map(([value, label, hint]) => ({ value, label, hint }))}
+        size={big ? 'lg' : 'md'}
+      />
       {judgeMode === 'fixed' && (
         <div className="flex flex-col gap-2">
           <p className="text-niebla">{copy.judge.pick}</p>
@@ -66,8 +58,8 @@ export function JudgeControls({
                 type="button"
                 aria-pressed={judgeId === p.id}
                 onClick={() => void send('fixed', p.id)}
-                className={`flex items-center gap-2 rounded-full py-1 pl-1 pr-3 font-bold ${
-                  judgeId === p.id ? 'bg-lima text-noche' : 'bg-noche-3'
+                className={`pressable flex items-center gap-2 rounded-full py-1 pl-1 pr-3 font-bold ${
+                  judgeId === p.id ? 'bg-lima text-noche' : 'surface-raised'
                 }`}
               >
                 <Avatar avatar={p.avatar} size="sm" dim={!p.connected} />

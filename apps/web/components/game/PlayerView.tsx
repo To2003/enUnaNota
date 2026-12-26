@@ -1,13 +1,17 @@
 'use client';
 import Link from 'next/link';
+import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useRef, useState } from 'react';
 import type { PublicPlayer, PublicRoomState, VoteValue } from '@lasaco/shared';
 import { copy } from '@/lib/copy/es-AR';
 import { contenders, me as selectMe, useGame } from '@/lib/game/store';
+import { confetti } from '@/lib/confetti';
 import { useMomentFlash } from '@/lib/game/useMomentFlash';
+import { useRoundDeltas } from '@/lib/game/useRoundDeltas';
 import { useServerNow } from '@/lib/game/useServerNow';
 import type { useRoom } from '@/lib/game/useRoom';
 import { Button } from '@/components/ui/Button';
+import { CodeTiles } from '@/components/ui/CodeTiles';
 import { Avatar } from './Avatar';
 import { Buzzer, type BuzzerState } from './Buzzer';
 import { Countdown } from './Countdown';
@@ -53,6 +57,7 @@ export function PlayerView({ actions }: { actions: Actions }) {
   const meP = useGame(selectMe);
   const error = useGame((g) => g.error);
   const flash = useMomentFlash(3000);
+  const deltas = useRoundDeltas(s);
   if (!s || !meP) return null;
 
   const wrongFlash =
@@ -78,9 +83,7 @@ export function PlayerView({ actions }: { actions: Actions }) {
               {s.round}/{s.totalRounds}
             </span>
           )}
-          <span className="font-display text-2xl font-extrabold tabular-nums text-humo">
-            {meP.score}
-          </span>
+          <ScorePill score={meP.score} />
         </div>
       </header>
 
@@ -89,7 +92,7 @@ export function PlayerView({ actions }: { actions: Actions }) {
       )}
 
       <div className="flex flex-1 flex-col items-center justify-center gap-6 py-4">
-        <Phase s={s} meP={meP} actions={actions} isHost={isHost} myVote={myVote} />
+        <Phase s={s} meP={meP} actions={actions} isHost={isHost} myVote={myVote} deltas={deltas} />
       </div>
 
       <div aria-live="assertive" className="min-h-6 text-center">
@@ -111,18 +114,62 @@ export function PlayerView({ actions }: { actions: Actions }) {
   );
 }
 
+/** Your score, with a little bump and a floating +N every time it changes. */
+function ScorePill({ score }: { score: number }) {
+  const prev = useRef(score);
+  const [bump, setBump] = useState<{ id: number; delta: number } | null>(null);
+  useEffect(() => {
+    const delta = score - prev.current;
+    prev.current = score;
+    if (!delta) return;
+    setBump({ id: score * 1000 + delta, delta });
+    const t = setTimeout(() => setBump(null), 1500);
+    return () => clearTimeout(t);
+  }, [score]);
+  const tone = !bump ? 'text-humo' : bump.delta > 0 ? 'text-lima' : 'text-rojo';
+  return (
+    <span className="relative">
+      <motion.span
+        key={bump?.id ?? 'idle'}
+        initial={bump ? { scale: 1.35 } : false}
+        animate={{ scale: 1 }}
+        transition={{ type: 'spring', duration: 0.45, bounce: 0.45 }}
+        className={`surface-raised inline-grid min-w-12 place-items-center rounded-full px-3 py-0.5 font-display text-2xl font-extrabold tabular-nums transition-colors duration-700 ${tone}`}
+      >
+        {score}
+      </motion.span>
+      <AnimatePresence>
+        {bump && (
+          <motion.span
+            key={bump.id}
+            initial={{ opacity: 0, y: 4 }}
+            animate={{ opacity: [0, 1, 1, 0], y: -26 }}
+            transition={{ duration: 1.4, ease: 'easeOut' }}
+            className={`absolute right-1 top-0 font-display text-lg font-extrabold ${tone}`}
+            aria-hidden
+          >
+            {bump.delta > 0 ? `+${bump.delta}` : bump.delta}
+          </motion.span>
+        )}
+      </AnimatePresence>
+    </span>
+  );
+}
+
 function Phase({
   s,
   meP,
   actions,
   isHost,
   myVote,
+  deltas,
 }: {
   s: PublicRoomState;
   meP: PublicPlayer;
   actions: Actions;
   isHost: boolean;
   myVote: VoteValue | null;
+  deltas: Record<string, number>;
 }) {
   // ADR-015: the judge follows the round from their own panel instead of the buzzer.
   if (s.judgeId === meP.id && JUDGE_SEES.has(s.phase)) {
@@ -182,6 +229,7 @@ function Phase({
     case 'REVEAL':
       return s.reveal ? (
         <div className="flex w-full flex-col items-center gap-8">
+          <CelebrateIf when={s.reveal.winnerId === meP.id} id={`r${s.round}`} />
           <RevealCard reveal={s.reveal} players={s.players} level={s.level} />
           <ReadyButton s={s} meP={meP} onReady={actions.ready} />
         </div>
@@ -190,7 +238,7 @@ function Phase({
       return (
         <div className="flex w-full flex-col gap-4">
           <h2 className="font-display text-3xl font-extrabold">{copy.game.scoreboard}</h2>
-          <Standings players={contenders(s)} highlightId={meP.id} />
+          <Standings players={contenders(s)} highlightId={meP.id} deltas={deltas} />
           <p className="text-center text-niebla">{copy.game.nextSong}</p>
         </div>
       );
@@ -204,7 +252,7 @@ function Phase({
     case 'GAME_OVER':
       return (
         <div className="flex w-full flex-col gap-8">
-          {s.standings && <Podium standings={s.standings} />}
+          {s.standings && <Podium standings={s.standings} meId={meP.id} />}
           <Standings
             players={contenders(s)}
             highlightId={meP.id}
@@ -217,7 +265,7 @@ function Phase({
           )}
           <Link
             href="/p/new"
-            className="inline-flex min-h-12 items-center justify-center rounded-2xl border-2 border-violeta/40 bg-noche-3 font-display text-lg font-bold text-humo"
+            className="pressable surface-raised inline-flex min-h-12 items-center justify-center rounded-2xl font-display text-lg font-bold text-humo"
           >
             {copy.game.playAgain}
           </Link>
@@ -240,12 +288,14 @@ function PlayerLobby({
   const blocker = s.screens.connected === 0 ? copy.lobby.needScreen : judgeBlocker(s);
   return (
     <div className="flex w-full flex-col gap-5">
-      <div className="text-center">
-        <p className="font-display text-sm tracking-[0.3em] text-niebla">{s.code}</p>
-        <h1 className="font-display text-3xl font-extrabold leading-tight">
+      <div className="rise flex flex-col items-center gap-3 text-center">
+        <CodeTiles code={s.code} size="sm" />
+        <h1 className="font-display text-3xl font-extrabold leading-tight text-balance">
           {isHost ? copy.lobby.players(s.players.length) : copy.lobby.waitingHost}
         </h1>
-        <p className="text-niebla">{copy.lobby.songs(s.trackCount)}</p>
+        <p className="surface rounded-full px-3 py-1 text-sm text-niebla">
+          {copy.lobby.songs(s.trackCount)}
+        </p>
       </div>
       <PlayerList
         snapshot={s}
@@ -334,10 +384,20 @@ function BuzzPhase({
   );
 }
 
+/** Confetti once per id when `when` is true (your correct answer, winning the toque…). */
+function CelebrateIf({ when, id, count = 140 }: { when: boolean; id: string; count?: number }) {
+  useEffect(() => {
+    if (!when) return;
+    navigator.vibrate?.([30, 50, 80]);
+    confetti({ y: 0.3, count });
+  }, [when, id, count]);
+  return null;
+}
+
 function SomeoneBuzzed({ s }: { s: PublicRoomState }) {
   const winner = nameOf(s, s.buzzWinnerId);
   return (
-    <div className="flex flex-col items-center gap-4 text-center">
+    <div className="pop-in flex flex-col items-center gap-4 text-center">
       {winner && <Avatar avatar={winner.avatar} size="xl" />}
       <p className="font-display text-4xl font-extrabold">
         {copy.game.buzzedBy(winner?.name ?? '')}
@@ -353,7 +413,8 @@ function AnswerForm({ s, actions }: { s: PublicRoomState; actions: Actions }) {
   const { allowTyping, allowHumming } = s.settings;
   return (
     <div className="flex w-full flex-col items-center gap-5">
-      <div className="flex items-center gap-4">
+      <CelebrateIf when id={`w${s.round}-${s.level}`} count={70} />
+      <div className="pop-in flex items-center gap-4">
         <p className="font-display text-3xl font-extrabold text-lima">{copy.game.youWon}</p>
         <Countdown deadlineAt={s.deadlineAt} totalMs={s.settings.answerTimeMs} size={56} />
       </div>
@@ -377,7 +438,7 @@ function AnswerForm({ s, actions }: { s: PublicRoomState; actions: Actions }) {
             aria-label={copy.game.answerPlaceholder}
             enterKeyHint="send"
             autoComplete="off"
-            className="min-h-16 w-full rounded-2xl border-2 border-violeta/50 bg-noche-2 px-4 text-2xl outline-none focus:border-lima"
+            className="surface-sunken min-h-16 w-full rounded-2xl !border-2 !border-lima/60 px-4 text-2xl outline-none transition-colors focus:!border-lima focus:shadow-[0_0_0_4px_rgb(163_230_53/0.15)]"
           />
           <Button type="submit" disabled={!text.trim() || sent} className="min-h-14 text-xl">
             {sent ? copy.game.waitOthers : copy.game.send}
@@ -447,7 +508,7 @@ function VotePhase({
           : copy.game.doubtful(subject?.name ?? '', vote.typedText ?? '');
 
   return (
-    <div className="flex w-full flex-col items-center gap-6 text-center">
+    <div className="rise flex w-full flex-col items-center gap-6 text-center">
       {subject && <Avatar avatar={subject.avatar} size="lg" />}
       <p className="font-display text-2xl font-bold leading-snug">{question}</p>
       {vote.answer && <TrackCard track={vote.answer} />}
@@ -456,7 +517,7 @@ function VotePhase({
           <button
             type="button"
             onClick={() => onVote('yes')}
-            className="min-h-28 rounded-3xl bg-lima font-display text-2xl font-extrabold text-noche shadow-[0_6px_0_#4d7c0f] active:translate-y-1 active:shadow-[0_2px_0_#4d7c0f]"
+            className="pressable min-h-28 rounded-3xl bg-lima font-display text-2xl font-extrabold text-noche shadow-[0_6px_0_#4d7c0f] active:translate-y-1 active:shadow-[0_2px_0_#4d7c0f]"
           >
             {copy.game.voteYes}
           </button>
@@ -464,7 +525,7 @@ function VotePhase({
             <button
               type="button"
               onClick={() => onVote('unsure')}
-              className="min-h-28 rounded-3xl bg-noche-3 font-display text-2xl font-extrabold text-humo shadow-[0_6px_0_#1e1b4b] active:translate-y-1 active:shadow-[0_2px_0_#1e1b4b]"
+              className="pressable min-h-28 rounded-3xl bg-noche-3 font-display text-2xl font-extrabold text-humo shadow-[0_6px_0_#1e1b4b] active:translate-y-1 active:shadow-[0_2px_0_#1e1b4b]"
             >
               {copy.game.voteUnsure}
             </button>
@@ -472,7 +533,7 @@ function VotePhase({
           <button
             type="button"
             onClick={() => onVote('no')}
-            className="min-h-28 rounded-3xl bg-rojo font-display text-2xl font-extrabold text-white shadow-[0_6px_0_#9f1239] active:translate-y-1 active:shadow-[0_2px_0_#9f1239]"
+            className="pressable min-h-28 rounded-3xl bg-rojo font-display text-2xl font-extrabold text-white shadow-[0_6px_0_#9f1239] active:translate-y-1 active:shadow-[0_2px_0_#9f1239]"
           >
             {copy.game.voteNo}
           </button>

@@ -17,8 +17,14 @@ export function PlayerList({
 }) {
   return (
     <ul className="flex flex-col gap-2">
-      {snapshot.players.map((p) => (
-        <li key={p.id} className="flex items-center gap-3 rounded-2xl bg-noche-2/80 px-3 py-2">
+      {snapshot.players.map((p, i) => (
+        <li
+          key={p.id}
+          className={`rise flex items-center gap-3 rounded-2xl px-3 py-2 ${
+            p.id === meId ? 'surface-raised' : 'surface'
+          }`}
+          style={{ animationDelay: `${Math.min(i, 8) * 40}ms` }}
+        >
           <Avatar avatar={p.avatar} size="sm" dim={!p.connected} />
           <span className="min-w-0 flex-1 truncate font-bold">
             {p.name}
@@ -30,7 +36,7 @@ export function PlayerList({
             <button
               type="button"
               onClick={() => onKick(p.id, p.name)}
-              className="rounded-lg px-2 py-1 text-sm text-niebla hover:bg-rojo/20 hover:text-rojo"
+              className="pressable min-h-9 rounded-lg px-2 py-1 text-sm text-niebla hover:bg-rojo/20 hover:text-rojo"
             >
               {copy.host.kick}
             </button>
@@ -57,15 +63,15 @@ export function AddSongs({
   if (!open)
     return (
       <div className="flex flex-col gap-1">
-        <Button variant="secondary" onClick={() => setOpen(true)}>
-          {copy.lobby.addSongs}
+        <Button variant="secondary" className="min-h-14" onClick={() => setOpen(true)}>
+          <span aria-hidden>🎶</span> {copy.lobby.addSongs}
         </Button>
         {added > 0 && <p className="text-center text-lima">{copy.lobby.added(added)}</p>}
       </div>
     );
 
   return (
-    <section className="flex flex-col gap-3 rounded-3xl bg-noche-2/60 p-4">
+    <section className="surface rise flex flex-col gap-3 rounded-3xl p-4">
       <h2 className="font-display text-xl font-bold">{copy.lobby.addSongs}</h2>
       <p className="text-sm text-niebla">{copy.lobby.addSongsHint}</p>
       <ResolverPanel key={resetKey} compact onChange={setTracks} />
@@ -97,7 +103,7 @@ export function ScreenLink({ code }: { code: string }) {
       ? `/p/${code}/screen`
       : `${window.location.origin}/p/${code}/screen`;
   return (
-    <div className="flex flex-col gap-2 rounded-2xl bg-noche-2 p-3">
+    <div className="surface flex flex-col gap-2 rounded-2xl p-3">
       <span className="text-sm text-niebla">{copy.lobby.screenLink}</span>
       <div className="flex items-center gap-2">
         <code className="min-w-0 flex-1 truncate text-sm">{url}</code>

@@ -57,7 +57,11 @@ function TrackLine({
   return (
     <div className="flex items-center gap-3">
       {track.cover ? (
-        <img src={track.cover} alt="" className="size-11 shrink-0 rounded-lg object-cover" />
+        <img
+          src={track.cover}
+          alt=""
+          className="size-11 shrink-0 rounded-lg object-cover shadow-[0_4px_12px_-4px_rgb(0_0_0/0.6)]"
+        />
       ) : (
         <div className="grid size-11 shrink-0 place-items-center rounded-lg bg-noche-3 text-xl">
           🎵
@@ -70,7 +74,7 @@ function TrackLine({
       <button
         type="button"
         onClick={() => void preview.toggle(track.deezerId)}
-        className="min-h-11 rounded-xl px-3 text-sm text-violeta-claro hover:bg-noche-3"
+        className="pressable grid min-h-11 min-w-11 place-items-center rounded-full text-sm text-violeta-claro hover:bg-noche-3"
         aria-label={`${isPlaying ? copy.resolver.stop : copy.resolver.play}: ${track.title}`}
       >
         {isPlaying ? '■' : '▶'}
@@ -140,13 +144,13 @@ export function ResolverPanel({
   return (
     <div className="flex flex-col gap-4">
       <label className="flex flex-col gap-2">
-        <span className="font-bold">{copy.resolver.label}</span>
+        <span className="sr-only">{copy.resolver.label}</span>
         <textarea
           value={text}
           onChange={(e) => setText(e.target.value)}
           placeholder={copy.resolver.placeholder}
           rows={compact ? 3 : 5}
-          className="w-full rounded-2xl border-2 border-violeta/30 bg-noche-2 p-4 text-base placeholder:text-niebla/70 focus:border-violeta-claro focus:outline-none"
+          className="surface-sunken w-full rounded-2xl p-4 text-base leading-relaxed transition-colors placeholder:text-niebla/70 focus:border-violeta-claro focus:outline-none"
         />
       </label>
       <Button variant="secondary" onClick={() => void submit()} disabled={busy || !text.trim()}>
@@ -160,9 +164,9 @@ export function ResolverPanel({
             {copy.resolver.ready(ready.length)}
             {pending > 0 && ` y ${copy.resolver.pending(pending)}`}
           </p>
-          <ul className="flex flex-col divide-y divide-violeta/15 rounded-2xl border-2 border-violeta/20 bg-noche-2/70">
+          <ul className="surface-sunken flex max-h-[26rem] flex-col divide-y divide-white/6 overflow-y-auto overscroll-contain rounded-2xl">
             {rows.map((row) => (
-              <li key={row.key} className="p-3">
+              <li key={row.key} className="rise p-3">
                 {row.status === 'ok' && row.track && (
                   <TrackLine
                     track={row.track}

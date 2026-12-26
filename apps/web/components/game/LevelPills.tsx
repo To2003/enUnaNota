@@ -13,12 +13,12 @@ export function LevelPills({
       {levelsMs.map((ms, i) => (
         <li
           key={i}
-          className={`rounded-full font-display font-bold tabular-nums transition ${big ? 'px-5 py-2 text-2xl' : 'px-3 py-1 text-sm'} ${
+          className={`rounded-full font-display font-bold tabular-nums transition-colors duration-300 ${big ? 'px-5 py-2 text-2xl' : 'px-3 py-1 text-sm'} ${
             i === level
-              ? 'bg-rosa text-white'
+              ? 'bg-rosa text-white shadow-[0_0_24px_-4px_var(--color-rosa)]'
               : i < level
                 ? 'bg-noche-3 text-niebla line-through'
-                : 'bg-noche-2 text-niebla'
+                : 'surface text-niebla'
           }`}
         >
           {ms / 1000} s

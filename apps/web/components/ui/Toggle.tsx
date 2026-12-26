@@ -10,7 +10,7 @@ export function Toggle({
   onChange: (v: boolean) => void;
 }) {
   return (
-    <label className="flex cursor-pointer items-center justify-between gap-4 rounded-2xl bg-noche-2 px-4 py-3">
+    <label className="flex min-h-14 cursor-pointer items-center justify-between gap-4 px-4 py-3">
       <span>{label}</span>
       <input
         type="checkbox"
@@ -21,12 +21,12 @@ export function Toggle({
       />
       <span
         aria-hidden
-        className={`relative h-7 w-12 shrink-0 rounded-full transition peer-focus-visible:outline-3 peer-focus-visible:outline-lima ${
-          checked ? 'bg-lima' : 'bg-noche-3'
+        className={`relative h-7 w-12 shrink-0 rounded-full transition-colors duration-200 peer-focus-visible:outline-3 peer-focus-visible:outline-lima ${
+          checked ? 'bg-lima' : 'bg-noche-3 shadow-[inset_0_1px_3px_rgb(0_0_0/0.4)]'
         }`}
       >
         <span
-          className={`absolute top-1 size-5 rounded-full bg-white transition-all ${checked ? 'left-6' : 'left-1'}`}
+          className={`absolute left-1 top-1 size-5 rounded-full bg-white shadow transition-transform duration-200 ease-[var(--ease-out)] ${checked ? 'translate-x-5' : ''}`}
         />
       </span>
     </label>
