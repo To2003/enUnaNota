@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import type { ReactNode } from 'react';
 import { Atkinson_Hyperlegible, Bricolage_Grotesque } from 'next/font/google';
+import { MotionProvider } from '@/components/ui/Motion';
 import './globals.css';
 
 const bricolage = Bricolage_Grotesque({
@@ -25,7 +26,9 @@ export const viewport: Viewport = { themeColor: '#140a24', width: 'device-width'
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="es-AR" className={`${bricolage.variable} ${atkinson.variable}`}>
-      <body className="antialiased">{children}</body>
+      <body className="antialiased">
+        <MotionProvider>{children}</MotionProvider>
+      </body>
     </html>
   );
 }

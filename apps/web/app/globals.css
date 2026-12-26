@@ -259,7 +259,8 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .buzzer[data-state='ready'],
-  .buzzer-ring {
+  .buzzer-ring,
+  .seat-pulse {
     animation: none !important;
   }
   *,
