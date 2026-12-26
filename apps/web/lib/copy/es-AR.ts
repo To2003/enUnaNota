@@ -172,6 +172,8 @@ export const copy = {
     pausedHint: 'Bancá que la retoma quien armó la partida.',
     gameOver: '¡Terminó!',
     winner: (name: string) => `Ganó ${name}`,
+    youWonGame: '¡Ganaste vos! 🎉',
+    yourPlace: (n: number) => `Saliste ${n}º`,
     playAgain: 'Armar otra',
     rematch: 'Revancha',
     rematchHint: 'Misma sala, mismos jugadores y mismos temas. Los puntos vuelven a cero.',
