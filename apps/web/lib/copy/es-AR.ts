@@ -3,7 +3,7 @@ export const copy = {
   app: { name: 'LaSaco', tagline: '¿La sacás en una nota?' },
   server: {
     waking: 'Despertando el server, bancá unos segundos…',
-    ok: 'conectado al server ✅',
+    ok: 'Conectado al server',
     lost: 'Se cortó la conexión, reconectando…',
   },
   home: {
@@ -47,7 +47,11 @@ export const copy = {
     answerTime: 'Tiempo para responder',
     where: '¿Dónde se ve la partida?',
     hereScreen: 'Esta compu es la Pantalla',
+    hereScreenHint: 'Se ve en grande y suena acá. Los demás juegan desde el celu.',
     herePlayer: 'Juego desde este celu',
+    herePlayerHint: 'Después abrís la Pantalla en la compu o la tele con el link.',
+    songsHint: 'Links de Spotify o Deezer: temas, playlists o álbumes.',
+    rules: 'Reglas',
     submit: 'Crear sala',
     creating: 'Creando sala…',
     needSongs: 'Sumá al menos una canción lista.',

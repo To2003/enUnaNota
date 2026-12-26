@@ -19,12 +19,15 @@ export function ServerStatus({ className = '' }: { className?: string }) {
     };
   }, []);
   return (
-    <p className={`flex items-center gap-2 text-sm text-niebla ${className}`} aria-live="polite">
+    <p
+      className={`flex items-center gap-2 text-sm text-niebla/80 ${className}`}
+      aria-live="polite"
+    >
       <span
-        className={`size-2 rounded-full ${ok ? 'bg-lima' : 'animate-pulse bg-rosa'}`}
+        className={`size-2 rounded-full ${ok ? 'bg-lima/80' : 'animate-pulse bg-rosa'}`}
         aria-hidden
       />
-      {ok ? copy.server.ok : copy.server.waking}
+      {ok ? <span className="sr-only">{copy.server.ok}</span> : copy.server.waking}
     </p>
   );
 }
