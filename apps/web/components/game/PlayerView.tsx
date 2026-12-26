@@ -8,6 +8,7 @@ import { useMomentFlash } from '@/lib/game/useMomentFlash';
 import { useServerNow } from '@/lib/game/useServerNow';
 import type { useRoom } from '@/lib/game/useRoom';
 import { Button } from '@/components/ui/Button';
+import { CodeTiles } from '@/components/ui/CodeTiles';
 import { Avatar } from './Avatar';
 import { Buzzer, type BuzzerState } from './Buzzer';
 import { Countdown } from './Countdown';
@@ -240,12 +241,14 @@ function PlayerLobby({
   const blocker = s.screens.connected === 0 ? copy.lobby.needScreen : judgeBlocker(s);
   return (
     <div className="flex w-full flex-col gap-5">
-      <div className="text-center">
-        <p className="font-display text-sm tracking-[0.3em] text-niebla">{s.code}</p>
-        <h1 className="font-display text-3xl font-extrabold leading-tight">
+      <div className="rise flex flex-col items-center gap-3 text-center">
+        <CodeTiles code={s.code} size="sm" />
+        <h1 className="font-display text-3xl font-extrabold leading-tight text-balance">
           {isHost ? copy.lobby.players(s.players.length) : copy.lobby.waitingHost}
         </h1>
-        <p className="text-niebla">{copy.lobby.songs(s.trackCount)}</p>
+        <p className="surface rounded-full px-3 py-1 text-sm text-niebla">
+          {copy.lobby.songs(s.trackCount)}
+        </p>
       </div>
       <PlayerList
         snapshot={s}
