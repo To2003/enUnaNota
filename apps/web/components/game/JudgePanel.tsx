@@ -129,14 +129,14 @@ export function JudgeDecision({
         <button
           type="button"
           onClick={() => onVerdict('yes')}
-          className="min-h-24 rounded-3xl bg-lima font-display text-2xl font-extrabold text-noche shadow-[0_6px_0_#4d7c0f] active:translate-y-1 active:shadow-[0_2px_0_#4d7c0f]"
+          className="pressable min-h-24 rounded-3xl bg-lima font-display text-2xl font-extrabold text-noche shadow-[0_6px_0_#4d7c0f] active:translate-y-1 active:shadow-[0_2px_0_#4d7c0f]"
         >
           {copy.game.voteYes}
         </button>
         <button
           type="button"
           onClick={() => onVerdict('no')}
-          className="min-h-24 rounded-3xl bg-rojo font-display text-2xl font-extrabold text-white shadow-[0_6px_0_#9f1239] active:translate-y-1 active:shadow-[0_2px_0_#9f1239]"
+          className="pressable min-h-24 rounded-3xl bg-rojo font-display text-2xl font-extrabold text-white shadow-[0_6px_0_#9f1239] active:translate-y-1 active:shadow-[0_2px_0_#9f1239]"
         >
           {copy.game.voteNo}
         </button>
